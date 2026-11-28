@@ -2,7 +2,7 @@
 
 > **新队友先读 [加入手册](ONBOARDING.md)**（从零到第一个 PR，含全部命令）。
 > 本篇讲分工、全局功能和六周节奏。
-> 相关文件：[加入手册](ONBOARDING.md) ｜ [命令速查](CHEATSHEET.md) ｜ [AI 提示词](AI_PROMPTS.md) ｜ [接口契约](interfaces.md) ｜ [Git 工作流](git-workflow.md) ｜ [设计文档](../ptrace-design.md) ｜ [比赛提交](../competition/SUBMISSION.md)
+> 相关文件：[加入手册](ONBOARDING.md) ｜ [命令速查](CHEATSHEET.md) ｜ [AI 提示词](AI_PROMPTS.md) ｜ [P1 教材](P1_GUIDE.md) ｜ [状态机沙盒](sandbox/ptrace-state-machine.html) ｜ [接口契约](interfaces.md) ｜ [Git 工作流](git-workflow.md) ｜ [设计文档](../ptrace-design.md) ｜ [比赛提交](../competition/SUBMISSION.md)
 
 ---
 

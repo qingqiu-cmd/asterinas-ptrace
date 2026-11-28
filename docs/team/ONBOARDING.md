@@ -235,6 +235,7 @@ asterinas/
 | 3 | [interfaces.md](interfaces.md) | **接口契约**：谁的文件、两个接缝、字节格式 |
 | 4 | [git-workflow.md](git-workflow.md) | Git 的完整版（本文件是精简版） |
 | 5 | [AI_PROMPTS.md](AI_PROMPTS.md) | 卡住时怎么问 AI，才不会被“代写”带偏 |
+| 6 | [P1_GUIDE.md](P1_GUIDE.md)（仅 P1） | 从“看懂”到“写出 ATTACH”的教材 + 沙盒练习 |
 
 ### 3.3 文件所有权（简化版）
 

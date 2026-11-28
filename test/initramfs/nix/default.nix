@@ -3,6 +3,8 @@
   enableBenchmarkTest ? false,
   enableConformanceTest ? false,
   enableRegressionTest ? false,
+  # TDX 测试会拉 Intel SGX DCAP 源码（GitHub raw）；网络受限时默认关闭。
+  enableTdxTest ? false,
   conformanceTestSuite ? "ltp",
   conformanceTestWorkDir ? "/tmp",
   conformanceTestSelector ? "",
@@ -40,7 +42,10 @@ rec {
     workDir = conformanceTestWorkDir;
     testSelector = conformanceTestSelector;
   };
-  regression = pkgs.callPackage ./regression { testPlatform = regressionTestPlatform; };
+  regression = pkgs.callPackage ./regression {
+    testPlatform = regressionTestPlatform;
+    inherit enableTdxTest;
+  };
 
   initramfs = pkgs.callPackage ./initramfs.nix {
     inherit busybox;
