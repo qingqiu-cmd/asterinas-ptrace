@@ -2,7 +2,7 @@
 
 > **新队友先读 [加入手册](ONBOARDING.md)**（从零到第一个 PR，含全部命令）。
 > 本篇讲分工、全局功能和六周节奏。
-> 相关文件：[加入手册](ONBOARDING.md) ｜ [命令速查](CHEATSHEET.md) ｜ [AI 提示词](AI_PROMPTS.md) ｜ [接口契约](interfaces.md) ｜ [Git 工作流](git-workflow.md) ｜ [项目日志](../../PROJECT_JOURNAL.md)
+> 相关文件：[加入手册](ONBOARDING.md) ｜ [命令速查](CHEATSHEET.md) ｜ [AI 提示词](AI_PROMPTS.md) ｜ [接口契约](interfaces.md) ｜ [Git 工作流](git-workflow.md) ｜ [设计文档](../ptrace-design.md) ｜ [比赛提交](../competition/SUBMISSION.md)
 
 ---
 
@@ -257,22 +257,56 @@ Yama 的 scope 含义。
 | **G5** | 性能数据（attach 延迟、stop→cont 往返） | P1 + P3 | 先正确，再快 |
 | **G6** | 创新证据（状态机测试 + 编译失败负例） | P1 的状态机 + P3 的类型库 | 依赖代码定型 |
 
-**结论**：前 3 周只做“组件”；第 4 周开始才碰 G1/G2；第 5 周 G3/G5；第 6 周 G4/G6 + 文档。
+**结论（按 12/20 倒排）**：W1 做组件；W2 合体 G1/G2；W3 G3/G5 + 文档；
+**12/18 代码冻结；12/20 构建完成；12/21–23 只做录屏和提交**。
 
 ---
 
-## 6. 六周节奏
+## 6. 三周冲刺（11/28 – 12/20）+ 3 天提交（12/21 – 12/23）
 
-| 周 | P1 | P2 | P3 |
-|---|---|---|---|
-| W1 | ATTACH 骨架：找到 thread、过门卫、发 SIGSTOP | `GETREGSET` 读 `NT_PRSTATUS` | guest 加 strace；写 `attach_basic.c` 并在 Linux 跑通 |
-| W2 | DETACH + 信号恢复 + 负向测试 | `SETREGSET` + iovec 边界 | `ptrace-rs` 骨架 + 第一个编译失败负例 |
-| W3 | SEIZE/INTERRUPT（或 clone 事件，二选一） | `NT_X86_XSTATE` + FPREGS | demo tracer + 接 sctrace + 差分脚本 |
-| W4 | 合体：修 G1/G2 暴露的问题 | 同左 | 合体：GDB/strace 真机跑通 |
-| W5 | G3 + 安全负向 + G5 | 寄存器边角 + 文档 | kselftest 接入 + 性能脚本 |
-| W6 | 设计文档 | ABI 文档 | Demo 录屏 + 手册 + 缓冲 |
+> **硬截止**：**12/20 全部构建完成**；**12/23 全部打磨 + 提交完成**。
+> 从 11/28 算起只有 22 天，所以必须砍范围。**先绿，再秀。**
 
-> 每周五 30 分钟同步会，流程见本文 §7。
+### 6.1 时间表
+
+| 阶段 | 日期 | 目标 | P1 | P2 | P3 | 验收 |
+|---|---|---|---|---|---|---|
+| **W1** | 11/28–12/04 | 能停住、能读寄存器 | ATTACH/DETACH 最小闭环 + 负向测试 | `GETREGSET`/`SETREGSET` `NT_PRSTATUS` | guest `strace` spike；`attach_basic.c`；设计文档骨架 | attach 停住 + `GETREGSET` 绿 |
+| **W2** | 12/05–12/11 | 工具能用 | SEIZE/INTERRUPT（按 strace 需要）；安全负向 | FP/XSTATE（按 GDB 需要）；边界 | GDB/strace demo；差分脚本；`ptrace-rs` | GDB attach+断点+单步+detach；strace `-p` 打印 `openat` |
+| **W3** | 12/12–12/18 | 证据 + 冻结 | kselftest；性能微基准 | 修 bug；ABI 文档 | 设计文档；创新负例；视频脚本 | **12/18 code freeze** |
+| **缓冲** | 12/19–12/20 | 构建完成 | 全量回归 + demo 彩排 | 同左 | 同左 | **12/20 构建完成** |
+| **提交** | 12/21–12/23 | 打磨提交 | 文档终稿 | 文档终稿 | 录屏 + README + GitLab 镜像 | **12/23 提交** |
+
+### 6.2 砍什么（必须现在决定）
+
+| 做 | 不做 / 降级 |
+|---|---|
+| ATTACH / DETACH | LISTEN、SYSEMU、GETFPXREGS |
+| GETREGSET/SETREGSET `NT_PRSTATUS` | 完整 `NT_X86_XSTATE`（只在 GDB 必须时做） |
+| GDB attach + 断点 + 单步 + detach | 硬件观察点（DR0–7）→ 文档写“未来工作”；demo 用软件观察点 |
+| strace `-p` 基础（`openat`） | clone 家族事件、`strace -f` |
+| 回归 + 负向测试 | 大规模差分（只做 5 个场景） |
+| kselftest 尽力 | 审计 procfs（创新 D）→ 砍 |
+| 设计文档 + 视频 | 独立的 benchmark 大报告（并进设计文档） |
+
+### 6.3 每个任务的“完成”定义（DoD）
+
+一个任务算完成，必须**同时**有：
+
+1. 代码（PR 合并到 `main`）；
+2. 至少 1 个正向 + 1 个负向 C 测试；
+3. 设计文档里对应的一节（哪怕 5 行）；
+4. 自己的 journal 一条；
+5. PR 描述里有验证命令和输出。
+
+### 6.4 如果落后，按这个顺序砍
+
+1. 砍创新：只保留 A-lite（用户态类型库 + 编译失败负例）；
+2. 砍 strace：只保 GDB；
+3. 砍 kselftest：文档写“部分通过 + 原因”；
+4. **绝不砍**：ATTACH/DETACH、GETREGSET、回归、设计文档、视频。
+
+> 每天 21:00 15 分钟站会；每周三、周日各一次集成（合并顺序 P1→P2→P3）。
 
 ---
 
@@ -284,7 +318,8 @@ Yama 的 scope 含义。
    不共用同一个文件（共用必冲突）。根目录 `PROJECT_JOURNAL.md` 只做索引。
 3. **轮转评审**：P1 评 P2 的 PR，P2 评 P3 的，P3 评 P1 的。
    这样每个人都读过别人的代码，信息差自然缩小。
-4. **每周 Demo**：每人 3 分钟，**跑一条命令给大家看**，不许只说“我写完了”。
+4. **每日站会 + 每周 Demo**：每天 21:00 站会（昨天 / 今天 / 阻塞，各 1 分钟）；
+   每周三、周日 Demo（每人 3 分钟，**跑一条命令给大家看**）。
 5. **测试即合同**：C 测试只写 Linux ABI 的期望值。
    同一份失败的测试，就是三个人共同的“任务单”。
 6. **不跨区改文件**：要改别人的文件，先开 issue 让主人改；
@@ -292,7 +327,7 @@ Yama 的 scope 含义。
 
 ---
 
-## 8. 第一周每天做什么
+## 8. 第一周每天做什么（11/28 – 12/04）
 
 | 天 | 三个人一起 | P1 | P2 | P3 |
 |---|---|---|---|---|
@@ -306,9 +341,8 @@ Yama 的 scope 含义。
 
 ## 9. 现在立刻要做的三件事
 
-1. **队长**：仓库、文档、钩子都已就绪。现在做
-   [ONBOARDING.md](ONBOARDING.md) §5 的**第一次 PR 练习**，把钩子合进 `main`。
-2. **队友**：按 [ONBOARDING.md](ONBOARDING.md) §2 接受邀请、配 SSH、clone、装钩子，
-   跑完 §2.6 的 5 条验证。
+1. **队长**：合并 `docs/team-tools` 这个 PR（脚本 + AI 提示词），
+   然后按 [ONBOARDING.md](ONBOARDING.md) §10 给队友发消息。
+2. **队友**：按 [ONBOARDING.md](ONBOARDING.md) §2 加入仓库，跑 `preflight.sh` 全 ✅。
 3. **三个人**：读 `man 2 ptrace` 的 ATTACH/DETACH/GETREGSET 三节，
-   在 [interfaces.md](interfaces.md) §7 签上名字和角色，然后认领 P1-1 / P2-1 / P3-1。
+   在 [interfaces.md](interfaces.md) §7 签名认领，然后**今天**就开 W1 的第一条任务分支。
