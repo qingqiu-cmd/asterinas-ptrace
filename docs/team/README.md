@@ -1,7 +1,8 @@
-# 三人合作总览（先读这篇）
+# 三人合作总览（分工与计划）
 
-> 这篇不需要内核基础。先把比喻看懂，再看分工。
-> 相关文件：[接口契约](interfaces.md) ｜ [Git 工作流](git-workflow.md) ｜ [项目日志](../../PROJECT_JOURNAL.md)
+> **新队友先读 [加入手册](ONBOARDING.md)**（从零到第一个 PR，含全部命令）。
+> 本篇讲分工、全局功能和六周节奏。
+> 相关文件：[加入手册](ONBOARDING.md) ｜ [命令速查](CHEATSHEET.md) ｜ [接口契约](interfaces.md) ｜ [Git 工作流](git-workflow.md) ｜ [项目日志](../../PROJECT_JOURNAL.md)
 
 ---
 
@@ -305,7 +306,9 @@ Yama 的 scope 含义。
 
 ## 9. 现在立刻要做的三件事
 
-1. **队长**：按 [git-workflow.md](git-workflow.md) §1–§4 建私有仓库、拉人、保护 `main`。
-2. **三个人**：各自 clone，读 `man 2 ptrace` 的 ATTACH/DETACH/GETREGSET 三节，
-   在 [interfaces.md](interfaces.md) 末尾签上自己的名字和角色。
-3. **认领第一个 issue**：P1-1 / P2-1 / P3-1（任务编号见各人日志文件）。
+1. **队长**：仓库、文档、钩子都已就绪。现在做
+   [ONBOARDING.md](ONBOARDING.md) §5 的**第一次 PR 练习**，把钩子合进 `main`。
+2. **队友**：按 [ONBOARDING.md](ONBOARDING.md) §2 接受邀请、配 SSH、clone、装钩子，
+   跑完 §2.6 的 5 条验证。
+3. **三个人**：读 `man 2 ptrace` 的 ATTACH/DETACH/GETREGSET 三节，
+   在 [interfaces.md](interfaces.md) §7 签上名字和角色，然后认领 P1-1 / P2-1 / P3-1。
