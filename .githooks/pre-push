@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-License-Identifier: MPL-2.0
+#
+# 本地兜底：禁止直接 push 到 main。
+#
+# 背景：GitHub 免费个人账号的「私有」仓库不支持服务端分支保护，
+# 规则会显示 Not enforced。所以用这个本地钩子防手滑。
+#
+# 安装（每个 clone 执行一次）：
+#     git config core.hooksPath .githooks
+#
+# 临时绕过（仅限管理员操作，例如仓库首次导入）：
+#     git push --no-verify ...
+
+remote="$1"
+
+# stdin 每行格式：<local ref> <local sha> <remote ref> <remote sha>
+while read -r local_ref local_sha remote_ref remote_sha; do
+    case "$remote_ref" in
+        refs/heads/main)
+            echo "❌ 不允许直接 push 到 main（$remote）。" >&2
+            echo "   请新建分支并开 PR：git switch -c feat/your-task" >&2
+            echo "   确需绕过：git push --no-verify ..." >&2
+            exit 1
+            ;;
+    esac
+done
+
+exit 0

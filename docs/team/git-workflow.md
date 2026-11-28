@@ -129,17 +129,47 @@ git push -u origin main
 
 队友会收到邮件，点接受。
 
-### 3.2 保护 main
+### 3.2 “保护 main”：免费私有仓库做不到，用本地钩子兜底
 
-仓库页 → **Settings** → **Branches** → **Add branch protection rule**：
+**先说事实**：GitHub 免费个人账号的**私有**仓库，
+服务端的分支保护规则会显示 `Not enforced`
+（“won't be enforced until you move to GitHub Team or Enterprise”）。
+所以点 “Add rule” 只是摆设，技术上加不了锁。
 
-- Branch name pattern：`main`
-- 勾 **Require a pull request before merging**
-- 勾 **Require approvals**，数量填 `1`
-- 勾 **Do not allow bypassing the above settings**（可选，但建议）
-- 保存
+> 如果弹出 **“Convert to ruleset / Create 2 rulesets”**，点 **Cancel**。
+> 那只是把旧规则换个地方存，**不会**解除私有仓库的执行限制，
+> 还会把它拆成 `main-1` / `main-2` 两个看不懂的规则。
 
-这样谁都不能直接往 `main` 推，必须走 PR + 一个人 review。
+三个选择：
+
+| 方案 | 成本 | 效果 | 建议 |
+|---|---|---|---|
+| **A. 保持私有 + 本地 `pre-push` 钩子** | 0 | 在本地拦住直推 `main`（可用 `--no-verify` 绕过） | ✅ 推荐 |
+| B. 把仓库改成 Public | 0 | 服务端保护立即生效 | 比赛允许公开时可用 |
+| C. 升级 GitHub Team / Enterprise | 付费 | 服务端保护生效 | 没必要 |
+
+**方案 A 的做法**（仓库里已经放好 `.githooks/pre-push`）。
+每个 clone 执行一次：
+
+```bash
+git config core.hooksPath .githooks
+```
+
+确认：
+
+```bash
+git config --get core.hooksPath     # 应输出 .githooks
+```
+
+之后直接 `git push` 到 `main` 会被拦：
+
+```
+❌ 不允许直接 push 到 main（origin）。
+   请新建分支并开 PR：git switch -c feat/your-task
+```
+
+> 这只是“防手滑”，不是安全机制：`git push --no-verify` 可以绕过。
+> 真正的规矩还是“分支 + PR + 一个人 review”。
 
 > 不要开 “Require status checks”：星绽的 CI 很重，私有仓库跑不起，会把自己卡死。
 > 我们用“本地跑 `make check` + 回归”代替，把结果贴在 PR 里。
@@ -160,6 +190,9 @@ git config user.email "你的GitHub邮箱"
 
 # 加官方仓库，方便以后看上游改动（可选）
 git remote add upstream https://github.com/asterinas/asterinas
+
+# 安装“禁止直推 main”的本地钩子（每个 clone 一次）
+git config core.hooksPath .githooks
 ```
 
 然后按 `docs/team/README.md` §8 开始第一周。
