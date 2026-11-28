@@ -1,3 +1,17 @@
+<!-- 比赛提交信息：12/23 前把演示视频链接补上 -->
+# 星绽 ptrace（比赛作品）
+
+> 在星绽（Asterinas）上实现 Linux 兼容的 `ptrace`，让 GDB / strace 能调试进程。
+
+- **演示视频**：<!-- TODO(12/23): 填入视频链接 -->（12/23 前补）
+- **设计文档**：[docs/ptrace-design.md](docs/ptrace-design.md)
+- **加入/复现手册**：[docs/team/ONBOARDING.md](docs/team/ONBOARDING.md)
+- **比赛提交清单**：[docs/competition/SUBMISSION.md](docs/competition/SUBMISSION.md)
+
+**参赛信息**：项目名称 `TODO（XX-Y）` ｜ 选题方向 `TODO` ｜ 队伍 `CAS大法好队`（队伍 ID `TODO`）｜ 高校 `TODO`
+
+---
+
 <p align="center">
     <img src="book/src/images/logo_en.svg" alt="asterinas-logo" width="620"><br>
     Toward a production-grade Linux alternative—memory safe, high-performance, and more<br/>

@@ -14,6 +14,13 @@
 
 remote="$1"
 
+# 只拦 GitHub 的 main；比赛 GitLab 镜像需要推 main。
+case "$remote" in
+    origin) ;;
+    *github.com*qingqiu-cmd/asterinas-ptrace*) ;;
+    *) exit 0 ;;
+esac
+
 # stdin 每行格式：<local ref> <local sha> <remote ref> <remote sha>
 while read -r local_ref local_sha remote_ref remote_sha; do
     case "$remote_ref" in

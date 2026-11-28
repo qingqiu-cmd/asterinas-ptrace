@@ -27,6 +27,7 @@
 ```bash
 ./tools/team/preflight.sh                        # 自检：SSH、钩子、身份、remote
 ./tools/team/start-task.sh feat p2-getregset     # 从最新 main 开分支（要求工作区干净）
+./tools/team/mirror.sh                           # 推 main 到比赛 GitLab 的 main + master
 ```
 
 ## 每天开始（3 条）
