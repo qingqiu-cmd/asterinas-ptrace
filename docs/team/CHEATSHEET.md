@@ -1,12 +1,32 @@
 # 一页命令卡（贴在终端旁边）
 
-> 完整说明见 [ONBOARDING.md](ONBOARDING.md)；分工见 [README.md](README.md)；接口见 [interfaces.md](interfaces.md)。
+> 完整说明见 [ONBOARDING.md](ONBOARDING.md)；分工见 [README.md](README.md)；接口见 [interfaces.md](interfaces.md)；AI 提示词见 [AI_PROMPTS.md](AI_PROMPTS.md)。
 
 ## 心智模型
 
 ```
 改文件 --git add--> 暂存区 --git commit--> 本地 --git push--> GitHub --PR--> main
           git status 看这里          git log 看这里        浏览器看这里
+```
+
+## 完整流程（8 步）
+
+| # | 步骤 | 命令 / 操作 |
+|---|---|---|
+| 1 | 同步 main | `git switch main` → `git pull --ff-only` |
+| 2 | 开分支 | `./tools/team/start-task.sh feat p2-getregset` |
+| 3 | 改代码 | 编辑器 |
+| 4 | 看改了什么 | `git status` → `git diff` |
+| 5 | 提交 | `git add 文件名` → `git commit -m "feat(regset): ..."` |
+| 6 | 推分支 | `git push -u origin feat/p2-getregset` |
+| 7 | 开 PR | 网页：Compare → Create → **Squash and merge** → Delete |
+| 8 | 收尾 | `git switch main` → `git pull --ff-only` → `git branch -d feat/p2-getregset` |
+
+## 一键工具（在仓库根目录）
+
+```bash
+./tools/team/preflight.sh                        # 自检：SSH、钩子、身份、remote
+./tools/team/start-task.sh feat p2-getregset     # 从最新 main 开分支（要求工作区干净）
 ```
 
 ## 每天开始（3 条）

@@ -3,7 +3,7 @@
 > 给新队友：**按顺序做**，每一步都写了“你应该看到什么”。
 > 全部做完大约 40 分钟。卡住了先看 §7 的报错表，再问队长。
 >
-> 配套文件：[分工与计划](README.md) ｜ [接口契约](interfaces.md) ｜ [Git 详解](git-workflow.md) ｜ [命令速查](CHEATSHEET.md)
+> 配套文件：[分工与计划](README.md) ｜ [接口契约](interfaces.md) ｜ [Git 详解](git-workflow.md) ｜ [命令速查](CHEATSHEET.md) ｜ [AI 提示词](AI_PROMPTS.md)
 
 ---
 
@@ -195,6 +195,14 @@ git config --get core.hooksPath       # 期望：.githooks
 ssh -T git@github.com                 # 期望：Hi 你的用户名!
 ```
 
+嫌麻烦就一条命令：
+
+```bash
+./tools/team/preflight.sh
+```
+
+它会逐条检查上面几项，打 ✅ / ❌。**全 ✅ 再往下。**
+
 ---
 
 ## 3. 认识仓库：先读什么、谁管哪块
@@ -215,7 +223,7 @@ asterinas/
 └── PROJECT_JOURNAL.md      ← 日志索引
 ```
 
-### 3.2 先读这四份（按顺序）
+### 3.2 先读这五份（按顺序）
 
 | 顺序 | 文件 | 为什么读 |
 |---|---|---|
@@ -223,6 +231,7 @@ asterinas/
 | 2 | [README.md](README.md) | 三个人到底做什么、全局功能、六周节奏 |
 | 3 | [interfaces.md](interfaces.md) | **接口契约**：谁的文件、两个接缝、字节格式 |
 | 4 | [git-workflow.md](git-workflow.md) | Git 的完整版（本文件是精简版） |
+| 5 | [AI_PROMPTS.md](AI_PROMPTS.md) | 卡住时怎么问 AI，才不会被“代写”带偏 |
 
 ### 3.3 文件所有权（简化版）
 
@@ -234,6 +243,20 @@ asterinas/
 
 > 要改别人的文件：先开 issue，让主人改；紧急就两个人一起看。
 > 详见 [interfaces.md](interfaces.md) §1。
+
+### 3.4 每个角色的前置知识
+
+| 角色 | 必须懂 | 先读什么 | 可以先不学 |
+|---|---|---|---|
+| **P1** | 进程/线程、信号、阻塞与唤醒、锁 | `man 2 ptrace` 的 ATTACH/DETACH；Linux `kernel/ptrace.c` 的 `ptrace_attach/detach`；现有 `ptrace/mod.rs` 的 stop/resume | x86 寄存器的字节布局 |
+| **P2** | C 的 struct 内存布局、x86-64 通用寄存器、`iovec` | `/usr/include/x86_64-linux-gnu/sys/user.h`；`elf.h` 的 `NT_*`；XSAVE 前 512 字节 | 进程调度、信号状态机 |
+| **P3** | C 基础（fork/exec/wait）、`make`、看日志 | `man 2 ptrace`、`man 2 wait`；现有 `debugger.c`；`tools/sctrace/README.md` | 内核锁、Rust 所有权 |
+
+**三个人共同必读**：
+
+1. `man 2 ptrace`（至少 ATTACH / DETACH / GETREGSET / SYSCALL 四节）；
+2. [README.md](README.md) §1 的“老师与学生”比喻；
+3. [interfaces.md](interfaces.md) §2 的两个接缝。
 
 ---
 
@@ -256,6 +279,14 @@ git status -sb
 ```bash
 git switch -c feat/p2-getregset
 ```
+
+或者用脚本（会先切到最新 `main`，再开分支）：
+
+```bash
+./tools/team/start-task.sh feat p2-getregset
+```
+
+> 脚本要求工作区干净；有未提交改动会拒绝，先提交或 `git restore`。
 
 分支命名：
 
@@ -519,17 +550,69 @@ git push
 
 ---
 
-## 10. 发到群里的一段话（队长用）
+## 10. 队长发送清单（照着做）
+
+### 10.1 发之前先确认
+
+- [ ] 两位队友的 GitHub 用户名已经加进 **Settings → Collaborators**（权限 **Write**）
+- [ ] `main` 上已经有 `docs/team/ONBOARDING.md`、`CHEATSHEET.md`、`AI_PROMPTS.md`
+- [ ] 你本地跑 `./tools/team/preflight.sh` 全 ✅
+
+### 10.2 发什么、按什么顺序
+
+| 顺序 | 发什么 | 为什么 |
+|---|---|---|
+| 1 | 仓库链接 | 先让她们能打开 |
+| 2 | “先读 ONBOARDING §2” | 加入流程 |
+| 3 | “跑 `./tools/team/preflight.sh`，把输出发我” | 你远程判断环境对不对 |
+| 4 | 分工 + 第一个任务 + 前置知识 | 加入后立刻知道干什么 |
+
+**不用发文件**：仓库是私有的，她们接受邀请后 clone 就能看到全部文档。
+如果 SSH 还没配好，让她们先看 §2.3。
+
+### 10.3 三段可直接粘贴的消息
+
+**消息 1（加入）**
 
 ```
-仓库：https://github.com/qingqiu-cmd/asterinas-ptrace （私有，先接受邀请）
+仓库：https://github.com/qingqiu-cmd/asterinas-ptrace （私有）
 
-请按 docs/team/ONBOARDING.md 从 §2 开始做：
-1. 配 SSH key
-2. clone 仓库
-3. git config core.hooksPath .githooks
-4. 跑 §2.6 的 5 条验证命令
-5. 做 §5 的第一次 PR 练习
+我已经把你加进 Collaborators 了，去邮箱点 Accept invitation。
+然后按 docs/team/ONBOARDING.md 的 §2 做：
+1. 配 SSH key（§2.3）
+2. clone（§2.4）
+3. git config core.hooksPath .githooks（§2.5）
 
-做完在群里说一声，我们分 P1/P2/P3。
+卡住就把完整报错贴群里，不要只发“不行”。
 ```
+
+**消息 2（自检）**
+
+```
+在仓库根目录跑：
+./tools/team/preflight.sh
+
+把输出整段发我。全 ✅ 就可以往下走。
+```
+
+**消息 3（分工 + 任务）**
+
+```
+P2（寄存器翻译）：
+- 先读 ONBOARDING §3 + interfaces.md 的 §2/§3
+- 前置知识：C 的 struct 布局、x86-64 通用寄存器、iovec
+- 第一个任务 P2-1：GETREGSET + NT_PRSTATUS
+- 用 docs/team/AI_PROMPTS.md 的 §2 当 AI 提示词
+
+P3（工具与证据）：
+- 先读 ONBOARDING §3 + README 的 §4
+- 前置知识：C 基本语法、Linux 上 ptrace/wait 的用法、make 是什么
+- 第一个任务 P3-1：guest 加 strace + 写 attach_basic.c
+- 用 docs/team/AI_PROMPTS.md 的 §3 当 AI 提示词
+```
+
+### 10.4 时间安排
+
+- **今天**：发消息 1 + 2，等她们自检通过；
+- **自检通过后**：发消息 3，认领 P2 / P3；
+- **明天**：各自开第一条任务分支（`./tools/team/start-task.sh ...`），周会定时间。
