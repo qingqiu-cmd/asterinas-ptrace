@@ -19,7 +19,7 @@
 
 | 里程碑 | 截止 | 验收命令 / 现象 | 状态 |
 |---|---|---|---|
-| M0 基线绿 | 11/30 | `make kernel` 成功；`AUTO_TEST=regression` 输出 `All regression tests passed.` | ⬜ |
+| M0 基线绿 | 11/30 | `make kernel` 成功；ptrace 4 个测试（`ptrace`/`set_options`/`debugger`/`read_write_regs`）全绿 | ✅ 11/28 |
 | M1 ATTACH 停住 | 12/02 | 父进程 attach 子进程，`waitpid` 得到 `WSTOPSIG==SIGSTOP` | ⬜ |
 | M2 DETACH 干净 | 12/04 | detach 后子进程正常退出；注入信号能送达 | ⬜ |
 | M3 GETREGSET | 12/04 | `GETREGSET(NT_PRSTATUS)` 与 `GETREGS` 字段一致 | ⬜ |
@@ -29,6 +29,16 @@
 | M7 证据齐 | 12/18 | 差分矩阵 + 性能表 + 创新负例 + 设计文档 80% + 视频脚本 | ⬜ |
 | M8 构建完成 | 12/20 | 全量回归 + demo 彩排通过；**代码冻结** | ⬜ |
 | M9 提交完成 | 12/23 | 视频 + README 链接 + GitLab 镜像 + 平台提交 | ⬜ |
+
+## 已知环境问题（11/28）
+
+- 完整 `AUTO_TEST=regression` 会在 `fs` 的 **exfat 挂载**处失败（`EINVAL`），
+  与本项目无关，10/25 的旧日志也有。基线改为在 guest 里单独跑
+  `/test/process/ptrace/{ptrace,set_options,debugger,read_write_regs}`。
+- 容器里 Cargo 拉 git 依赖会报 `SSL error`，需要
+  `[net] git-fetch-with-cli = true`（已写进 `P1_GUIDE.md` §10）。
+- Intel TDX 回归测试会从 GitHub raw 下载 DCAP 源码；已默认关闭
+  （`enableTdxTest ? false`），需要时再打开。
 
 ## 每次日志的模板
 

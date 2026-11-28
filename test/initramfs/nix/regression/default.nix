@@ -4,6 +4,8 @@
   stdenv,
   callPackage,
   testPlatform ? "asterinas",
+  # 关掉 Intel TDX 测试：它依赖 dcap-quote-generation，会从 GitHub raw 下载源码。
+  enableTdxTest ? false,
 }:
 let
   scripts = lib.fileset.toSource {
@@ -25,7 +27,7 @@ let
     "time"
   ];
 
-  tdxAttest = callPackage ./tdx-attest.nix { };
+  tdxAttest = if enableTdxTest then callPackage ./tdx-attest.nix { } else null;
 
   allPkgs =
     lib.genAttrs subDirs commonBuild
@@ -51,7 +53,7 @@ let
         }
       );
     }
-    // lib.optionalAttrs (pkgs.hostPlatform.system == "x86_64-linux") {
+    // lib.optionalAttrs (enableTdxTest && pkgs.hostPlatform.system == "x86_64-linux") {
       intel_tdx = callPackage ./common.nix (
         commonArgs
         // {
