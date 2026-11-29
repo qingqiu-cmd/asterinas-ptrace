@@ -8,12 +8,17 @@ use crate::arch::ptrace as arch_ptrace;
 use crate::{
     prelude::*,
     process::{
+        pid_table,
         posix_thread::{
             AsPosixThread,
             alien_access::AlienAccessMode,
             ptrace::{PtraceContRequest, PtraceOptions},
         },
-        signal::{constants::SIGKILL, sig_num::SigNum, signals::user::UserSignal},
+        signal::{
+            constants::{SIGKILL, SIGSTOP},
+            sig_num::SigNum,
+            signals::{kernel::KernelSignal, user::UserSignal},
+        },
     },
     thread::{Thread, Tid},
 };
@@ -39,6 +44,24 @@ pub(super) fn sys_ptrace(
             let parent_main_thread = parent_guard.process().upgrade().unwrap().main_thread();
 
             do_ptrace_attach(&parent_main_thread, current_thread)?;
+        }
+        PtraceRequest::PTRACE_ATTACH => {
+            // 按照 tid 找目标线程
+            let tracee_thread = pid_table::pid_table_mut().get_thread(tid).ok_or_else(|| {
+                Error::with_message(Errno::ESRCH, "the target thread does not exist")
+            })?;
+            // 目标正在退出
+            if tracee_thread.is_exited() {
+                return_errno_with_message!(Errno::ESRCH, "the target thread has exited");
+            }
+            // 权限检查和插入表
+            let tracer_thread = current_thread!();
+            do_ptrace_attach(&tracer_thread, tracee_thread.clone())?;
+            // 登记后再暂停
+            tracee_thread
+                .as_posix_thread()
+                .unwrap()
+                .enqueue_signal(Box::new(KernelSignal::new(SIGSTOP)));
         }
         PtraceRequest::PTRACE_PEEKTEXT | PtraceRequest::PTRACE_PEEKDATA => {
             let tracee = ctx.posix_thread.get_tracee(tid)?;
@@ -225,8 +248,8 @@ enum PtraceRequest {
     // PTRACE_GETFPREGS = 14,
     // /// Sets all floating-point registers used by the thread.
     // PTRACE_SETFPREGS = 15,
-    // /// Attaches to a thread that is already running.
-    // PTRACE_ATTACH = 16,
+    /// Attaches to a thread that is already running.
+    PTRACE_ATTACH = 16,
     // /// Detaches from an attached thread.
     // PTRACE_DETACH = 17,
     // /// Gets all extended floating-point registers used by the thread.

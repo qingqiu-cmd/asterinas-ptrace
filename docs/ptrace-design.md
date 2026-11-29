@@ -85,13 +85,105 @@ capability LSM（uid/gid 或 `CAP_SYS_PTRACE`）→ Yama（scope 0/1/2/3）。
 
 > TODO(P1+P2, 12/15)：每节 1 张图 + 关键代码片段（≤20 行）+ 错误码表。
 
-### 4.1 ATTACH / DETACH
+### 4.1 ATTACH（P1-1）
 
-- 按 tid 找线程（`PidTable::get_thread`）；
-- 权限检查（复用 `check_alien_access_from`）；
-- 先插 `tracees` 表，再发 `SIGSTOP`；
-- 初始 stop 的 `si_code` / `si_pid` 与 Linux 对齐（实验表）；
-- DETACH：注入信号不丢、清 tracer、恢复运行。
+#### 目标与状态迁移
+
+```
+idle --ATTACH--> attached --SIGSTOP + wait--> stopped
+```
+
+ATTACH 只负责“建立关系 + 发送 SIGSTOP”，**不等待** tracee 停下。
+真正的 stop 发生在信号投递路径里的 `ptrace_stop`，tracer 用 `wait` 读取。
+
+#### 调用链
+
+```
+用户：ptrace(PTRACE_ATTACH, tid, 0, 0)
+  → sys_ptrace（syscall/ptrace.rs:21）
+    → PTRACE_ATTACH 分支
+      → pid_table::pid_table_mut().get_thread(tid)   （pid_table.rs:117）
+      → tracee_thread.is_exited()
+      → do_ptrace_attach（syscall/ptrace.rs:148）
+          → 主线程检查
+          → 同进程拒绝
+          → check_alien_access_from（capability + Yama）
+          → attach_to（ptrace/mod.rs:267）→ set_tracer（:360）
+      → enqueue_signal(KernelSignal::new(SIGSTOP))   （posix_thread/mod.rs:262）
+  → 信号投递 → ptrace_stop（ptrace/mod.rs:389）→ do_ptrace_stop（:471）
+tracer：waitpid → wait_ptrace_stopped（ptrace/mod.rs:126 / wait.rs:243）
+```
+
+#### 为什么顺序是“先登记、再发信号”
+
+如果先发 `SIGSTOP`：
+
+1. tracee 可能先停在 `do_ptrace_stop`，但 tracer 的 `tracees` 表里还没有它；
+2. `do_ptrace_stop` 需要 `state.tracer()` 才知道通知谁，此时是 `None`，
+   stop 会走 `NotTraced` 分支而没有被记录；
+3. tracer 的 `wait` 找不到这个 tracee，返回 `ECHILD`/`ESRCH`。
+
+所以顺序固定为：**权限 + 插表 → 发 SIGSTOP**。
+
+#### 信号选择：实测 Linux 的 `si_code`
+
+在 WSL2 6.6 上写 C 程序实测：
+
+```
+status=0x137f sig=19 si_code=128 si_pid=0 si_uid=0
+```
+
+- `si_code = 128` 是 **`SI_KERNEL`**；
+- `si_pid = 0`、`si_uid = 0`。
+
+星绽的 `KernelSignal::to_info()` 正好是 `siginfo_t::new(num, SI_KERNEL)`，
+因此 ATTACH 用 `KernelSignal::new(SIGSTOP)`；用 `UserSignal` 会得到 `SI_USER`，不兼容。
+
+#### 错误码
+
+| 情况 | errno | 返回点 |
+|---|---|---|
+| `tid` 不存在 | `ESRCH` | `get_thread(...).ok_or_else(...)` |
+| 目标已经退出 | `ESRCH` | `is_exited()` 检查 |
+| 自己抓自己 / 同进程 | `EPERM` | `do_ptrace_attach` |
+| 已经有人 trace | `EPERM` | `set_tracer` |
+| uid / Yama 权限不够 | `EPERM` | `check_alien_access_from` |
+| tracer 不是主线程 | `EOPNOTSUPP` | `do_ptrace_attach`（当前限制） |
+
+#### 测试设计：`attach_basic.c`
+
+| 步骤 | 作用 |
+|---|---|
+| 子进程 `for (;;) pause();` | 让 ATTACH 的目标是**运行中的线程**，而不是已经停住的 |
+| 父进程 `sleep(1)` | 给子进程时间跑起来 |
+| `PTRACE_ATTACH` | 建立关系 + 发 SIGSTOP；返回时 tracee 不一定已经停 |
+| `waitpid` | 等“停住了”的通知，断言 `WIFSTOPPED && SIGSTOP` |
+| `PTRACE_GETREGS` | 证明处于 ptrace-stop 且有寄存器快照；断言 `rip != 0` |
+| `kill(SIGKILL)` | 还没有 DETACH，先杀掉收场 |
+| `SKIP_TEST_IF(NoAttach)` | Yama scope=3 时直接跳过 |
+
+#### 实现记录（真实踩坑）
+
+1. **`Error::ESRCH` vs `Errno::ESRCH`**：`Error` 是错误对象，`Errno` 才是错误码；
+   第一次写成了 `Error::ESRCH`，编译器直接报类型不匹配。
+2. **漏了 `pid_table` import**：调用了 `pid_table::pid_table_mut()` 但 `use` 里没有它，
+   编译器报 unresolved module。
+3. **`parse_metadata!` 的 “cannot get metadata”**：
+   `component::parse_metadata!()` 在编译 `aster-core` 时会 shell 出
+   `cargo metadata`；那次网络抖动导致嵌套命令超时，proc macro panic。
+   手动在容器里跑 `cargo metadata` 返回 rc=0，说明不是代码问题；
+   重试 / `CARGO_NET_OFFLINE=true` 可绕过。
+4. **`VDSO_LIBRARY_DIR` 红叉**：IDE 在宿主机运行，没有容器里的
+   `VDSO_LIBRARY_DIR=/root/linux_vdso`；这是编辑器环境问题，不是代码问题。
+5. **`wait` 不等于“让 tracee 停”**：停是 `SIGSTOP` + `ptrace_stop` 造成的，
+   `wait` 只是读取已经发生的 stop。
+
+#### 局限
+
+- 还没有 DETACH（P1-2）；
+- tracer 必须是主线程（当前 `EOPNOTSUPP` 限制）；
+- `get_thread` 与 `is_exited` 之间仍有极小 race；
+- `PTRACE_KILL` 目前没有检查“必须处于 stop”（既有行为，P1-4 再评估）。
 
 ### 4.2 GETREGSET / SETREGSET
 
