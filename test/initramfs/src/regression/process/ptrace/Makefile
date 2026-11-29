@@ -7,6 +7,7 @@ EXTRA_C_FLAGS := -no-pie
 
 ifneq ($(HOST_PLATFORM), x86_64-linux)
 C_OBJS_FILTER += \
+	attach_basic \
 	debuggee \
 	debugger \
 	read_write_regs

@@ -11,6 +11,7 @@
 |---|---|---|---|---|
 | 2026-11-28 | 全体 | 协作 | 建立三人分工与 Git 工作流 | [README](docs/team/README.md) |
 | 2026-11-28 | 全体 | 计划 | 改为 12/20 冲刺 + 12/23 提交 | [SUBMISSION](docs/competition/SUBMISSION.md) |
+| 2026-11-29 | P1 | 内核 | ATTACH 分支 + `attach_basic`（待验证） | [p1](docs/team/journal/p1.md) |
 | | P1 | 内核 | | [p1](docs/team/journal/p1.md) |
 | | P2 | 寄存器 | | [p2](docs/team/journal/p2.md) |
 | | P3 | 工具 | | [p3](docs/team/journal/p3.md) |
