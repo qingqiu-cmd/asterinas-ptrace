@@ -21,7 +21,7 @@
 | 里程碑 | 截止 | 验收命令 / 现象 | 状态 |
 |---|---|---|---|
 | M0 基线绿 | 11/30 | `make kernel` 成功；ptrace 4 个测试（`ptrace`/`set_options`/`debugger`/`read_write_regs`）全绿 | ✅ 11/28 |
-| M1 ATTACH 停住 | 12/02 | 父进程 attach 子进程，`waitpid` 得到 `WSTOPSIG==SIGSTOP` | ⬜ |
+| M1 ATTACH 停住 | 12/02 | 父进程 attach 子进程，`waitpid` 得到 `WSTOPSIG==SIGSTOP` | ✅ 11/29 |
 | M2 DETACH 干净 | 12/04 | detach 后子进程正常退出；注入信号能送达 | ⬜ |
 | M3 GETREGSET | 12/04 | `GETREGSET(NT_PRSTATUS)` 与 `GETREGS` 字段一致 | ⬜ |
 | M4 GDB 全链路 | 12/10 | guest 内 `gdb -p` 能停住、看寄存器、单步、断点、detach | ⬜ |
