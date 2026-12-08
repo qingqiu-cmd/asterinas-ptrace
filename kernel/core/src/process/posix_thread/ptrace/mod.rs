@@ -19,7 +19,8 @@ use crate::{
             DequeuedSignal, PauseReason,
             c_types::siginfo_t,
             constants::{CLD_TRAPPED, SIGCHLD, SIGKILL, SIGTRAP},
-            signals::{kernel::KernelSignal, raw::RawSignal, user::UserSignal},
+            sig_num::SigNum,
+            signals::{Signal, kernel::KernelSignal, raw::RawSignal, user::UserSignal},
         },
     },
     thread::{Thread, Tid},
@@ -60,7 +61,7 @@ impl PosixThread {
     /// Detaches the tracer of this thread with a callback.
     fn detach_tracer_with<F>(&self, detach_callback: F)
     where
-        F: FnOnce(&TraceeState),
+        F: FnOnce(&mut TraceeState),
     {
         if let Some(status) = self.tracee_status.get() {
             status.detach_tracer_with(detach_callback);
@@ -141,6 +142,36 @@ impl PosixThread {
         let status = self.get_tracee_status()?;
 
         status.resume(request, ctx)?;
+        self.wake_signalled_waker();
+
+        Ok(())
+    }
+
+    /// Detaches the tracer of this thread from a ptrace-stop.
+    ///
+    /// If `sig_num` is given, the signal is injected and delivered after the
+    /// thread resumes; otherwise the signal that caused the ptrace-stop is
+    /// discarded.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ESRCH` if this thread is not ptrace-stopped.
+    pub(crate) fn ptrace_detach(&self, sig_num: Option<SigNum>, ctx: &Context) -> Result<()> {
+        let status = self.get_tracee_status()?;
+
+        let signal =
+            sig_num.map(|sig_num| Box::new(UserSignal::new_kill(sig_num, ctx)) as Box<dyn Signal>);
+
+        status.detach_tracer_stopped_with(|state| {
+            if let Some(signal) = signal {
+                state.signal.inject(signal);
+            } else {
+                state.signal.clear();
+            }
+        })?;
+
+        // Wake the tracee up after the state lock is released, like
+        // `ptrace_continue` does.
         self.wake_signalled_waker();
 
         Ok(())
@@ -308,6 +339,43 @@ impl PosixThread {
             .ok_or_else(|| Error::with_message(Errno::ESRCH, "no such tracee"))
     }
 
+    /// Detaches this tracer from the tracee with the given tid.
+    ///
+    /// The tracee is expected to be ptrace-stopped; it resumes execution after
+    /// the call. If `sig_num` is given, the signal is injected into the tracee
+    /// and delivered after it resumes.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ESRCH` if `tid` is not a tracee of this thread, or if the
+    /// tracee is not ptrace-stopped.
+    pub(crate) fn detach_tracee(
+        &self,
+        tid: Tid,
+        sig_num: Option<SigNum>,
+        ctx: &Context,
+    ) -> Result<()> {
+        let tracees = self
+            .tracees()
+            .ok_or_else(|| Error::with_message(Errno::ESRCH, "the thread is not a tracer"))?;
+
+        // Lock order: tracer.tracees -> tracee.tracee_status
+        let mut tracees = tracees.lock();
+        let tracee_thread = tracees
+            .get(&tid)
+            .cloned()
+            .ok_or_else(|| Error::with_message(Errno::ESRCH, "no such tracee"))?;
+        let tracee = tracee_thread.as_posix_thread().unwrap();
+
+        tracee.ptrace_detach(sig_num, ctx)?;
+
+        // Remove the tracee only after the detach has succeeded, so that a
+        // failed detach (e.g. the tracee is running) keeps the relation intact.
+        tracees.remove(&tid);
+
+        Ok(())
+    }
+
     /// Clears all tracees of this tracer on exit.
     pub(in crate::process) fn clear_tracees(&self) {
         let Some(tracees) = self.tracees() else {
@@ -369,11 +437,37 @@ impl TraceeStatus {
 
     fn detach_tracer_with<F>(&self, detach_callback: F)
     where
-        F: FnOnce(&TraceeState),
+        F: FnOnce(&mut TraceeState),
     {
         // Hold the lock first to avoid race conditions.
         let mut state = self.state.lock();
 
+        self.detach_locked(&mut state, detach_callback);
+    }
+
+    /// Detaches the tracer of this thread if it is currently ptrace-stopped.
+    ///
+    /// Unlike [`Self::detach_tracer_with`], this method refuses to detach a
+    /// thread that is not in a ptrace-stop, so that `PTRACE_DETACH` on a
+    /// running tracee fails with `ESRCH`.
+    fn detach_tracer_stopped_with<F>(&self, detach_callback: F) -> Result<()>
+    where
+        F: FnOnce(&mut TraceeState),
+    {
+        // Hold the lock first to avoid race conditions.
+        let mut state = self.state.lock();
+        self.check_ptrace_stopped(&state)?;
+
+        self.detach_locked(&mut state, detach_callback);
+
+        Ok(())
+    }
+
+    /// Tears down the tracer-tracee relation while the state lock is held.
+    fn detach_locked<F>(&self, state: &mut TraceeState, detach_callback: F)
+    where
+        F: FnOnce(&mut TraceeState),
+    {
         state.tracer = Weak::new();
         #[cfg(target_arch = "x86_64")]
         {
@@ -382,7 +476,13 @@ impl TraceeStatus {
             }
         }
         state.is_tracing_syscall = false;
-        detach_callback(&state);
+
+        detach_callback(state);
+
+        // Reset the options and the event only after the callback, because
+        // `clear_tracees` inspects the options to honor `PTRACE_O_EXITKILL`.
+        state.options = PtraceOptions::empty();
+        state.event = None;
         self.is_stopped.store(false, Ordering::Relaxed);
     }
 
