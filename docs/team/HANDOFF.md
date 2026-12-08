@@ -1,0 +1,498 @@
+# 项目交接 / 新对话上下文
+
+> 生成时间：**2026-12-07 20:30（CST）**
+> 用途：把当前对话里的项目记忆压缩成一份文件，供新对话直接接续。
+> **不要盲信本文**：新对话第一步先跑 `git log` / `git status` 校验；如果状态变了，以仓库为准。
+
+---
+
+## 0. 新对话先做这 4 件事
+
+1. 读本文件；
+2. 跑：
+   ```bash
+   cd ~/asterinas
+   git log --oneline -8
+   git status -sb
+   git branch -vv
+   ```
+3. 读这 4 份（按顺序）：
+   - `docs/ptrace-design.md` §4.1（ATTACH 设计与踩坑）
+   - `docs/team/journal/p1.md`（P1 日志）
+   - `docs/team/P1_GUIDE.md`（教材）
+   - `docs/team/CODE_TOUR_02.md`（`ptrace/mod.rs` 逐段）
+4. 先跟用户确认 **P2/P3 的实际进度**，再做今天的计划。
+
+---
+
+## 0.1 环境拓扑（WSL / 容器 / 编辑器）
+
+```
+Windows
+├─ 浏览器：DSH Web GUI、GitHub/GitLab 网页
+└─ VS Code（WSL Remote）──打开── /home/oscamp/asterinas   ← 改代码、git commit/push
+     │
+     └─ WSL2 Ubuntu
+          └─ Docker 容器 asterinas/dev:0.19.0-20261012
+               └─ /root/asterinas  ← 同一个 bind mount；make / run / test
+```
+
+- 工作区：宿主机 `/home/oscamp/asterinas`；容器里同一目录是 `/root/asterinas`。
+- **改代码 / commit / push 在宿主机（WSL）**；**编译 / 跑 QEMU 在容器**。
+- **不要**在容器里 `git commit`：会以 root 身份提交，且生成 root 属主文件。
+- 容器 `make` 会生成 root 属主的 `target/`、`test/initramfs/build/`；
+  需要时在宿主机执行 `sudo chown -R $USER:$USER /home/oscamp/asterinas`。
+- 容器可能已停止：`docker ps -a | grep asterinas` 查；
+  `docker start -ai amazing_shockley` 重进，或按 §7 新起。
+
+## 0.2 新对话必须自己发现的事实（不要只信 HANDOFF）
+
+```bash
+pwd
+git remote -v
+git log --oneline -8
+git status -sb
+git branch -vv
+docker ps -a --filter ancestor=asterinas/dev:0.19.0-20261012
+```
+
+12/07 的期望：
+
+- `pwd` = `/home/oscamp/asterinas`
+- `origin` = GitHub（SSH）；`gitlab` = 比赛 GitLab（HTTPS）；`upstream` = Asterinas
+- HEAD = `d11e8b402`
+- 只有 `docs/team/retro/` 未跟踪
+- 没有运行中的 dev 容器
+
+如果和上面不一致，**以仓库为准**，并在回复里告诉用户“状态已变化”。
+
+## 0.3 提交链路（两张网）
+
+```
+VS Code (WSL) --commit--> GitHub origin --PR--> main
+                                      │
+                                      └─ ./tools/team/mirror.sh
+                                              ↓
+                                      GitLab main + master
+                                              ↓
+                                  比赛页面“提交GitLab仓库”（12/23）
+```
+
+- **GitHub 是日常工作仓库**：分支 → commit → push origin → PR → Squash merge。
+- **GitLab 是官方提交仓库**：只做镜像，不在上面日常开发；只支持 HTTPS。
+- **比赛平台** `os.educg.net`：12/23 点“提交GitLab仓库”，把 master 归档。
+- README 顶部要放演示视频链接（12/23 前）。
+
+---
+
+## 1. 项目一句话
+
+在**星绽（Asterinas，Rust framekernel）**上实现 Linux 兼容的 `ptrace`，
+让 **GDB / strace** 能调试进程；参加操作系统设计赛，
+提交到比赛平台的 **GitLab** 仓库。
+
+- 比赛硬截止：**12/20 全部构建完成；12/23 全部提交完成**。
+- 评分：实现 50% + 文档 20% + Demo 20% + 创新 10%。
+- 当前日期：**2026-12-07**，距 12/20 还有 **13 天**。
+
+---
+
+## 2. 当前状态（截至 2026-12-07）
+
+| 项 | 状态 |
+|---|---|
+| 本地 `main` | `d11e8b402`，与 `origin/main` 同步 |
+| GitHub PR | #1–#7 已合并（工作流、基线、P1-1、学习文档） |
+| GitLab `main`/`master` | 已在 `d11e8b402`（用户已镜像） |
+| **P1-1 ATTACH** | ✅ 完成（PR #6，`attach_basic` 7/7） |
+| **P1-2 DETACH** | ✅ 完成（12/08 复跑 `detach_basic` 35/35；`attach_basic` 仍 7/7） |
+| **P2 GETREGSET** | ⬜ 仓库里没有可见提交（M3 已逾期，原定 12/04） |
+| **P3 GDB/strace** | ⬜ 仓库里没有可见提交（M4 12/10 / M5 12/11） |
+| 工作区 | P1-2 变更未提交；`docs/team/sandbox/p1-detach.*` 是个人练习（本地 `.git/info/exclude`，不入库） |
+| 容器 | `amazing_shockley` 已停止（12/07 22:00 查）；需要时 `docker start -ai amazing_shockley` |
+
+> **重要**：从 11/29 到 12/07 没有新提交。P1-1 之后项目停了一周多，
+> 而 M2/M3/M4 已逾期/临近。新对话必须先把“进度抢救”放在“学习复盘”前面。
+
+---
+
+## 3. 三个人的分工与当前现实
+
+| 角色 | 谁 | 任务 | 现状 |
+|---|---|---|---|
+| P1 内核主干 | `qingqiu-cmd`（用户本人） | ATTACH/DETACH/状态机/SEIZE/kselftest | P1-1 ✅；P1-2 ✅ 待验证 |
+| P2 寄存器翻译 | 待确认 | GETREGSET/SETREGSET/FPU | 仓库无提交 |
+| P3 工具与证据 | 待确认 | 测试/工具/Demo/文档 | 仓库无提交 |
+
+- GitHub Collaborators 已加；比赛 GitLab 只有队长 1 个 Member（决定不加人）。
+- **新对话要问用户**：P2/P3 这 8 天有没有实际进展？如果没有，
+  13 天里必须重新分配或砍范围。
+
+---
+
+## 4. 代码地图（只列相关）
+
+```
+kernel/core/src/
+├── syscall/ptrace.rs          ← 请求解析/分发；ATTACH 分支在这里
+├── syscall/arch/x86.rs:280    ← SYS_PTRACE = 101
+├── process/posix_thread/
+│   ├── ptrace/mod.rs          ← 状态层：attach_to/set_tracer/stop/resume/detach
+│   ├── ptrace/util.rs         ← options/event/wait status 编码
+│   └── alien_access.rs        ← 权限门（Linux ptrace_may_access 对应物）
+├── arch/x86/ptrace.rs         ← 寄存器 ABI（P2 的地盘）
+├── security/lsm/modules/      ← capability.rs / yama.rs
+└── vm/vmar/.../access_alien.rs← 跨进程内存（VmIo）
+
+test/initramfs/src/regression/process/ptrace/
+├── attach_basic.c             ← P1-1 新测试
+├── ptrace.c / set_options.c / debugger.c / read_write_regs.c
+└── Makefile                   ← 非 x86 过滤
+test/initramfs/src/regression/process/run_test.sh  ← x86 块接入
+
+docs/
+├── ptrace-design.md           ← 设计文档（§4.1/4.2 已填，§4.3–4.5 TODO）
+├── competition/SUBMISSION.md  ← 提交清单/GitLab 流程
+├── competition/DEMO_SCRIPT.md ← 5 分钟视频脚本
+└── team/                      ← 分工/教材/契约/日志/沙盒/复盘
+```
+
+### ATTACH 调用链（已验证）
+
+```
+用户 ptrace(PTRACE_ATTACH, tid, 0, 0)
+→ sys_ptrace（syscall/ptrace.rs:21）
+  → PTRACE_ATTACH 分支
+    → pid_table::pid_table_mut().get_thread(tid)   （pid_table.rs:117）
+    → tracee_thread.is_exited()
+    → do_ptrace_attach（syscall/ptrace.rs:176）
+        → 主线程检查
+        → 同进程拒绝
+        → check_alien_access_from（capability + Yama）
+        → attach_to（ptrace/mod.rs:298）→ set_tracer（:428）
+    → enqueue_signal(KernelSignal::new(SIGSTOP))
+→ 信号投递 → ptrace_stop（:75）→ do_ptrace_stop（:571）
+tracer waitpid → wait_ptrace_stopped（:127 / wait.rs:243）
+```
+
+---
+
+## 5. P1-1 已完成的内容与关键结论
+
+### 5.1 代码
+
+`kernel/core/src/syscall/ptrace.rs`：
+
+- 枚举加 `PTRACE_ATTACH = 16`；
+- match 分支：
+  1. `pid_table` 按 tid 找线程，找不到 `ESRCH`；
+  2. `is_exited()` → `ESRCH`；
+  3. `do_ptrace_attach`（权限 + 插表）；
+  4. `enqueue_signal(KernelSignal::new(SIGSTOP))`。
+
+**顺序**：先登记、再发信号。反过来 tracee 先停，`tracees` 表里还没有它，
+`do_ptrace_stop` 取不到 tracer，stop 不被记录，`wait` 找不到。
+
+### 5.2 信号选择（实测）
+
+Linux（WSL2 6.6）实测：
+
+```
+status=0x137f sig=19 si_code=128 si_pid=0 si_uid=0
+```
+
+`si_code = 128` 是 `SI_KERNEL` → 用 `KernelSignal`，不是 `UserSignal`。
+实验代码：`docs/team/experiments/attach_siginfo.c`。
+
+### 5.3 测试
+
+`attach_basic.c`：fork → 子 pause → sleep(1) → ATTACH → waitpid(SIGSTOP) →
+GETREGS（rip != 0）→ SIGKILL → waitpid(SIGKILL)。
+
+结果：`test_attach_basic summary: 7 tests passed, 0 tests failed`；
+原有 4 个 ptrace 测试保持绿。证据在 `qemu.log`（11/29 21:59）。
+
+### 5.4 真实踩坑（写进设计和日志了）
+
+1. `Error::ESRCH` 应为 `Errno::ESRCH`（类型不匹配）。
+2. 漏了 `pid_table` import。
+3. `component::parse_metadata!()` 的 `cannot get metadata`：
+   编译期嵌套 `cargo metadata` 网络超时；手动跑 rc=0；`CARGO_NET_OFFLINE=true` 可绕过。
+4. `vdso.rs` 的 `VDSO_LIBRARY_DIR` 红叉：IDE 在宿主机，没有容器环境变量；不是代码错。
+5. `wait` 不会让 tracee 停；停是 `SIGSTOP` + `ptrace_stop` 造成的。
+
+### 5.5 文档
+
+- `docs/ptrace-design.md` §4.1：调用链、顺序、`si_code` 实验、错误码、测试设计、踩坑、局限。
+- `docs/team/journal/p1.md`：P1-1 长日志。
+- `docs/team/retro/P1-1.md`：闭卷复盘工作表（未提交）。
+- `docs/team/CODE_TOUR_02.md`：`ptrace/mod.rs` 逐段讲解。
+
+---
+
+## 6. P1-2 DETACH（已实现，待容器验证）
+
+> 12/07 已落地：`ptrace/mod.rs:159`（tracee 侧 `ptrace_detach`）、`:352`（tracer 侧 `detach_tracee`）、
+> `:453`（`detach_tracer_stopped_with`，锁内检查）、`:467`（`detach_locked`）、
+> `syscall/ptrace.rs:66`（入口）、`test/initramfs/src/regression/process/ptrace/detach_basic.c`（4 个用例）、
+> 设计文档 §4.2、`journal/p1.md` 的 2026-12-07 条目。
+> 下面的“缺口/5 问”保留为历史记录；下一个任务是 **P2 GETREGSET**。
+
+**目标**：attach → wait(SIGSTOP) → DETACH → tracee 继续跑/正常退出；
+可选注入信号；非法状态返回正确 errno。
+
+### 已确认的缺口（设计时要想清楚）
+
+1. **从 `tracees` 表移除**：现在只有 `clear_tracees`（tracer 退出时）会清；
+   DETACH 需要一个“从表里移除单个 tracee”的方法。
+2. **`detach_tracer_with` 的回调是 `&TraceeState`**（不可变），
+   不能在回调里 `state.signal.inject(...)`；需要 `&mut` 或新函数。
+3. 锁顺序：`tracer.tracees` → `tracee.tracee_status`。
+4. 信号不能丢：detach 时注入的信号要在 tracee 恢复后送达。
+5. detach 后 tracee 要继续跑（`is_stopped=false` + `wake_signalled_waker`）。
+
+### 建议的 5 问设计（先让用户填，不要直接给代码）
+
+| 问题 | 提示 |
+|---|---|
+| 用户看到什么 | `ptrace(DETACH, tid, 0, sig)` 的返回值/errno |
+| 状态怎么变 | `stopped → ?`；`running → ?`；`exited → ?` |
+| 数据归谁 | `tracees` 表、`TraceeStatus`、`state.signal` |
+| 复用 | `get_tracee`、`check_ptrace_stopped`、`resume`、`wake_signalled_waker` |
+| 缺口 | 移除单个 tracee；注入信号的回调 |
+| 测试 | attach→wait→detach→child 退出；带信号 detach；running detach→ESRCH |
+| 风险 | 锁顺序、信号丢失、map 残留、重复 detach |
+
+---
+
+## 7. 构建与测试环境
+
+### 容器
+
+镜像：`asterinas/dev:0.19.0-20261012`。
+可能存在的常驻容器：`amazing_shockley`（当前 `docker ps` 没显示运行）。
+
+```bash
+# 如果容器还在
+docker start -ai amazing_shockley
+
+# 或者新起一个
+docker run -it --name asterinas-dev --privileged --network=host -v /dev:/dev \
+  -v /home/oscamp/asterinas:/root/asterinas \
+  asterinas/dev:0.19.0-20261012
+```
+
+容器内 Cargo 需要：
+
+```bash
+mkdir -p ~/.cargo
+printf '[net]\ngit-fetch-with-cli = true\n' > ~/.cargo/config.toml
+```
+
+### 构建 / 测试
+
+```bash
+cd /root/asterinas
+make kernel
+make run_kernel ENABLE_REGRESSION_TEST=true
+```
+
+guest 里：
+
+```sh
+cd /test/process/ptrace
+./attach_basic
+./ptrace
+./set_options
+./debugger
+./read_write_regs
+```
+
+### 已知问题
+
+| 问题 | 处理 |
+|---|---|
+| 完整 `AUTO_TEST=regression` 在 fs/exfat 挂载处 EINVAL | 与项目无关；ptrace 测试单独跑 |
+| Intel TDX 测试拉 GitHub raw DCAP | 已默认关闭（`enableTdxTest ? false`） |
+| Cargo git 依赖 `SSL error` | `[net] git-fetch-with-cli = true` |
+| `parse_metadata!` 偶发 `cannot get metadata` | 网络抖动；重试 / `CARGO_NET_OFFLINE=true` |
+| `VDSO_LIBRARY_DIR` IDE 红叉 | 宿主机没有容器环境；不影响 `make` |
+| 编辑器单文件满屏红叉 | 用 `code .` 打开文件夹；以容器 `make` 为准 |
+
+---
+
+## 8. Git / GitLab / 提交
+
+- GitHub：`git@github.com:qingqiu-cmd/asterinas-ptrace.git`（日常开发）
+- GitLab：`https://gitlab.eduxiji.net/T2026193599912773/project3331747-420670.git`（官方提交）
+  - 只支持 HTTPS；`main` 和 `master` 都要推；
+  - 平台按 **master** 归档；
+  - 12/23 在比赛页面点 **“提交GitLab仓库”**。
+- 本地 `pre-push` 钩子只拦 **GitHub 的 main**；GitLab 放行。
+- 比赛平台：`https://os.educg.net`；项目名 `asterinasptrace-hfut`；
+  队伍 `CAS大法好队`，队伍 ID `T2026193599912773`。
+- 提交清单：`docs/competition/SUBMISSION.md`；
+  README 顶部已有“比赛作品”区块（视频链接 12/23 前补）。
+- 设计文档要求：思路、模块设计、创新、测试+对比、性能、复现。
+- 演示视频：5 分钟，上传后把链接写进 README。
+
+---
+
+### 8.1 日常 GitHub 提交（在 WSL 宿主机）
+
+```bash
+cd ~/asterinas
+git switch main
+git pull --ff-only
+git switch -c feat/p1-detach
+
+# 改代码 / 测试 / 文档
+git status
+git add <files>
+git commit -m "feat(ptrace): implement PTRACE_DETACH"
+
+git push -u origin feat/p1-detach
+# GitHub 网页：Compare & pull request -> Squash and merge -> Delete branch
+
+git switch main
+git pull --ff-only
+git branch -d feat/p1-detach
+
+# 镜像到比赛 GitLab
+./tools/team/mirror.sh
+```
+
+- 本地 `pre-push` 钩子只拦 **GitHub 的 main**；GitLab 的 main/master 放行。
+- `mirror.sh` 要求工作区干净（**未跟踪文件也会挡**）；要么先提交，要么手动：
+  `git push gitlab main:master && git push gitlab main:main`。
+- GitLab 只支持 HTTPS；用户名 `T2026193599912773` + 平台密码。
+
+
+## 9. 工作方式（用户的学习目标）
+
+用户想要的是：**能独立设计模块，而不是等 AI 给清单。**
+
+### 固定 5 问（每个新功能先填）
+
+1. 用户看到什么？（参数/返回值/errno）
+2. 状态怎么变？（前/后；非法边→errno）
+3. 数据归谁管？（tracer 表/tracee 状态/arch/内存）
+4. 有哪些现成函数可复用？
+5. 用什么测试证明？（正向+负向）
+
+### 分层检查表
+
+```
+入口层 → 权限层 → 状态层 → 架构层 → 内存层 → 测试层 → 文档层
+```
+
+### 协作规则
+
+- 不要一上来给完整实现；先让用户填 5 问表。
+- 卡住 15 分钟以上再给伪代码/关键片段。
+- 一次只推进一个文件/接口。
+- 结论标 `file:line`；不确定写“不确定”，不要编 API。
+- `kernel/` 不许 `unsafe`；不绕过 `check_alien_access_from`；
+  不改测试/blocklist 来“通过”。
+- 每个任务：代码 + 测试 + 设计 § + journal + PR。
+
+### 里程碑（截至 12/07 已逾期/临近）
+
+| 里程碑 | 原定 | 状态 |
+|---|---|---|
+| M0 基线绿 | 11/30 | ✅ 11/28 |
+| M1 ATTACH | 12/02 | ✅ 11/29 |
+| M2 DETACH | 12/04 | ⬜ **逾期** |
+| M3 GETREGSET | 12/04 | ⬜ **逾期** |
+| M4 GDB 全链路 | 12/10 | ⬜ 临近 |
+| M5 strace 全链路 | 12/11 | ⬜ 临近 |
+| M6 kselftest | 12/17 | ⬜ |
+| M7 证据齐 | 12/18 | ⬜ |
+| M8 构建完成 | 12/20 | ⬜ |
+| M9 提交完成 | 12/23 | ⬜ |
+
+---
+
+## 10. 进度抢救建议（新对话先和用户确认）
+
+只剩 13 天，**不能再按原计划慢慢来**。建议顺序：
+
+1. **今天/明天**：确认 P2/P3 是否有进展；没有就重排。
+2. **12/08–12/09**：P1-2 容器验证 + P2 GETREGSET `NT_PRSTATUS` 必须落地。
+3. **12/10–12/11**：GDB attach + 断点/单步/detach；strace `-p` 基础。
+4. **12/12–12/17**：kselftest 尽力、性能、差分、创新负例、设计文档。
+5. **12/18**：代码冻结。
+6. **12/19–12/20**：全量回归 + demo 彩排。
+7. **12/21–12/23**：录屏、README、GitLab 镜像、平台提交。
+
+**如果落后，砍单顺序**：
+1. 砍创新（只留 A-lite 用户态类型库）；
+2. 砍 strace（只保 GDB）；
+3. 砍 kselftest（文档写“部分通过+原因”）；
+4. **绝不砍**：ATTACH/DETACH、GETREGSET、回归、设计文档、视频。
+
+---
+
+## 11. 新对话第一小时做什么
+
+1. 读本文件 + `docs/ptrace-design.md` §4.1 + `journal/p1.md`；
+2. `git log/status` 校验；
+3. 问用户：P2/P3 这 8 天做了什么？容器还在吗？
+4. 做 **15 分钟闭卷复盘**（调用链 + 状态机 + 5 问表），不要 90 分钟；
+5. 进入 **P1-2 DETACH 设计表**（用户先填，AI 只挑错）；
+6. 设计确认后再写代码。
+
+---
+
+## 12. 直接给新对话的提示词（复制即用）
+
+```text
+你是我的星绽（Asterinas）ptrace 项目教练 + 架构师。
+先读 docs/team/HANDOFF.md（2026-12-07 的项目记忆），特别是 §0.1 环境拓扑、
+§0.2 发现命令、§2 当前状态、§7 构建环境、§8 提交链路。
+再跑 pwd / git remote -v / git log --oneline -8 / git status -sb / docker ps -a 校验，
+不要盲信文档；如果和 HANDOFF 不一致，以仓库为准并告诉我。
+
+项目：在星绽上实现 Linux 兼容的 ptrace，让 GDB/strace 能用；
+比赛 12/20 全部构建完成、12/23 提交完成。当前 12/07（以实际日期为准），距 12/20 约 13 天。
+当前：P1-1 ATTACH 已完成并合并（PR #6，attach_basic 7/7）；
+P1-2 DETACH 未开始，M2/M3 已逾期；P2 GETREGSET、P3 GDB/strace 仓库里没有可见提交。
+
+我的目标：学会独立设计模块，不是让你代写。
+工作方式：
+1. 先让我用“5 个问题”填设计表（用户视角/状态迁移/数据归属/可复用函数/测试/缺口/风险），
+   不要先给模块清单；
+2. 我卡住 15 分钟以上，你再给伪代码或关键片段；
+3. 你负责挑错、补边界、给最小提示；我写关键代码，你写样板/测试；
+4. 一次只推进一个文件/接口；
+5. 结论标 file:line；不确定就写“不确定”，不要编 API；
+6. kernel/ 不许 unsafe；不绕过 check_alien_access_from；不改测试/blocklist 来“通过”。
+7. 回复格式：结论 → 依据（文件:行号）→ 下一步 → 需要我确认的问题；
+   涉及权衡时给 2-3 个选项 + 推荐，不要只给一个答案。
+
+现在第一步：
+- 读 HANDOFF、docs/ptrace-design.md §4.1、docs/team/journal/p1.md；
+- 告诉我当前状态，以及按 12/20 截止今天最该做的 3 件事；
+- 然后从 P1-2 DETACH 开始：先让我填 5 问设计表，不要写代码。
+- 先问我：P2/P3 从 11/29 到现在有没有进展？容器还在吗？
+```
+
+---
+
+## 13. 关键文件索引
+
+| 文件 | 用途 |
+|---|---|
+| `docs/team/HANDOFF.md` | 本文件 |
+| `docs/ptrace-design.md` | 设计文档（§4.1/4.2 已填） |
+| `docs/team/P1_GUIDE.md` | P1 教材（OS 基础、读代码路线） |
+| `docs/team/CODE_TOUR_02.md` | `ptrace/mod.rs` 逐段讲解 |
+| `docs/team/CODE_TOUR_02_SIMPLE.md` / `DEEP_DIVE.md` / `GLOSSARY.md` | 学习笔记 |
+| `docs/team/journal/p1.md` | P1 日志（P1-1/P1-2 详细记录） |
+| `docs/team/retro/P1-1.md` | 闭卷复盘工作表 |
+| `docs/team/interfaces.md` | 接口契约/文件所有权 |
+| `docs/team/ONBOARDING.md` / `CHEATSHEET.md` / `git-workflow.md` | 团队流程 |
+| `docs/team/AI_PROMPTS.md` | P1/P2/P3/debug/review 提示词 |
+| `docs/competition/SUBMISSION.md` | 提交清单/GitLab 流程 |
+| `docs/competition/DEMO_SCRIPT.md` | 5 分钟视频脚本 |
+| `PROJECT_JOURNAL.md` | 里程碑/已知问题 |

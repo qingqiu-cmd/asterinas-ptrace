@@ -84,6 +84,7 @@ capability LSM（uid/gid 或 `CAP_SYS_PTRACE`）→ Yama（scope 0/1/2/3）。
 ## 4. 关键实现
 
 > TODO(P1+P2, 12/15)：每节 1 张图 + 关键代码片段（≤20 行）+ 错误码表。
+> 行号以 2026-12-07 的 `main` 为准（P1-2 合并后）。
 
 ### 4.1 ATTACH（P1-1）
 
@@ -104,14 +105,14 @@ ATTACH 只负责“建立关系 + 发送 SIGSTOP”，**不等待** tracee 停�
     → PTRACE_ATTACH 分支
       → pid_table::pid_table_mut().get_thread(tid)   （pid_table.rs:117）
       → tracee_thread.is_exited()
-      → do_ptrace_attach（syscall/ptrace.rs:148）
+      → do_ptrace_attach（syscall/ptrace.rs:176）
           → 主线程检查
           → 同进程拒绝
           → check_alien_access_from（capability + Yama）
-          → attach_to（ptrace/mod.rs:267）→ set_tracer（:360）
+          → attach_to（ptrace/mod.rs:298）→ set_tracer（:428）
       → enqueue_signal(KernelSignal::new(SIGSTOP))   （posix_thread/mod.rs:262）
-  → 信号投递 → ptrace_stop（ptrace/mod.rs:389）→ do_ptrace_stop（:471）
-tracer：waitpid → wait_ptrace_stopped（ptrace/mod.rs:126 / wait.rs:243）
+  → 信号投递 → ptrace_stop（ptrace/mod.rs:75）→ do_ptrace_stop（:571）
+tracer：waitpid → wait_ptrace_stopped（ptrace/mod.rs:127 / wait.rs:243）
 ```
 
 #### 为什么顺序是“先登记、再发信号”
@@ -180,25 +181,120 @@ status=0x137f sig=19 si_code=128 si_pid=0 si_uid=0
 
 #### 局限
 
-- 还没有 DETACH（P1-2）；
 - tracer 必须是主线程（当前 `EOPNOTSUPP` 限制）；
 - `get_thread` 与 `is_exited` 之间仍有极小 race；
 - `PTRACE_KILL` 目前没有检查“必须处于 stop”（既有行为，P1-4 再评估）。
 
-### 4.2 GETREGSET / SETREGSET
+### 4.2 DETACH（P1-2）
+
+#### 目标与状态迁移
+
+```
+stopped --DETACH(sig=0)----> running            （丢弃这次 stop 的信号）
+stopped --DETACH(sig!=0)--> running + 投递 sig
+running / 不是本 tracer 的 tracee / 已退出 --DETACH--> ESRCH（关系不变）
+```
+
+DETACH 是唯一一个“拆掉关系还让 tracee 继续跑”的请求，它同时改四处：
+点名册（`tracees`）、白板（`TraceeState`）、灯（`is_stopped`）、以及 tracee 的挂起状态（唤醒）。
+拆完必须满足：`is_stopped == false`、`state.tracer == None`、tid 不在 `tracees` 里、
+`options/event` 回到默认。
+
+#### 调用链
+
+```
+用户：ptrace(PTRACE_DETACH, tid, 0, sig)
+  → sys_ptrace 的 PTRACE_DETACH 分支（syscall/ptrace.rs:66）
+    → parse_ptrace_injected_signal(data)             （EINVAL）
+    → ctx.posix_thread.detach_tracee(tid, sig, ctx)  （ptrace/mod.rs:352）
+        → tracees.lock()                             （锁顺序：tracees → state）
+        → tracees.get(&tid)                          （ESRCH）
+        → tracee.ptrace_detach(sig, ctx)             （:159）
+            → detach_tracer_stopped_with             （:453）
+                → check_ptrace_stopped               （ESRCH）
+                → detach_locked                      （:467）
+                    断 tracer / 关单步 / 清 syscall 标记
+                    改账本（sig 非 0 则 inject，否则 clear）
+                    options = empty，event = None
+                    is_stopped = false
+            → wake_signalled_waker()                 （state 锁外）
+        → tracees.remove(&tid)
+```
+
+#### 为什么 wake 在 state 锁外、tracees 锁内
+
+- **必须在 state 锁外**：被唤醒的 tracee 醒来第一件事就是拿 `state` 锁
+  （`do_ptrace_stop` 的收尾，`:632`），锁内 wake 会让它当场阻塞。
+- **可以在 tracees 锁内**：waker 路径不碰 `tracees`，且与既有的
+  `cleanup_exited_tracee`（`wait.rs:251-260`）模式一致，不会造成锁序反转。
+
+#### 信号语义：账本而不是邮筒
+
+| 进入时账本 | `sig = 0` | `sig != 0` |
+|---|---|---|
+| `Pending`（没 wait 过） | `clear()` 丢弃 | `inject()` 覆盖 |
+| `Consumed`（wait 过） | `clear()` 丢弃 | `inject()` 覆盖 |
+
+`clear()` 只处理账本上**那一个** stop 信号，线程邮筒（`sig_queues`）里的信号不受影响。
+tracee 被唤醒后，`do_ptrace_stop` 尾部再 `clear()` 一次：拿到 `Injected` 的信号就交给
+`signal/mod.rs:89-124` 投递，拿到 `None` 就直接回用户态。
+
+#### 错误码
+
+| 情况 | errno | 返回点 |
+|---|---|---|
+| 本线程不是 tracer（没有表） | `ESRCH` | `tracees()` 返回 `None` |
+| tid 不在表里（含重复 detach） | `ESRCH` | `tracees.get(&tid)` |
+| tracee 没停 | `ESRCH` | `check_ptrace_stopped` |
+| `data` 不是合法信号号 | `EINVAL` | `parse_ptrace_injected_signal` |
+| 成功 | `0` | `sys_ptrace` 统一返回 |
+
+#### 测试设计：`detach_basic.c`
+
+| 用例 | 断言 | 为什么这样测 |
+|---|---|---|
+| 正向 `DETACH(0)` | 子进程读 pipe 后回写一个字节；`GETREGS` 返回 `ESRCH`；子进程正常退出 | 只看 `waitpid(WNOHANG) == 0` 区分不了“在跑”和“永远卡在 ptrace-stop” |
+| 带信号 `DETACH(SIGUSR1)` | handler 写回的字节可读；随后 `waitpid(WNOHANG) == 0` | 证明注入送达，且原 SIGSTOP 没有被补送 |
+| 跑着时 `DETACH` | `ESRCH`，且表里仍保留该 tid | `CONT` 同步清 `is_stopped`，不依赖调度 |
+| 重复 `DETACH` | 第二次 `ESRCH` | 证明摘表成功 |
+
+12/08 容器验证：`detach_basic` **35/35**，`attach_basic` 仍 **7/7**（`make run_kernel
+ENABLE_REGRESSION_TEST=true`，guest `/test/process`）。
+
+#### 实现中的四个坑
+
+1. 回调 `FnOnce(&TraceeState)` 的不可变借用让 `inject` 编译不过 → 改成 `&mut`
+   （两个调用点都只读，不受影响）。
+2. `check_ptrace_stopped` 需要 `MutexGuard`，不能“先单独检查、再调 detach”（TOCTOU）
+   → 新增 `detach_tracer_stopped_with`，检查与复位在同一把锁里。
+3. `options` 必须在回调**之后**复位：`clear_tracees` 的回调要读 `PTRACE_O_EXITKILL`
+   （`:392-401`），先清就判不到了。
+4. 不能用 `enqueue_signal` 代替 `inject`：`StopByPtrace` 只被 SIGKILL 打断
+   （`signal/pause.rs:151-153`），而且账本上的 SIGSTOP 会被补送，tracee 会再停一次。
+
+#### 局限
+
+- tracer 仍必须是主线程（与 ATTACH 相同）；
+- 没 `wait` 过就直接 DETACH 时，未读的 stop 信号被丢弃；这是否与 Linux 完全一致
+  **尚未实测**（沙盒按“丢弃”建模），P1-4 补实验；
+- `options/event` 的复位对所有 detach 路径生效（tracer 退出、tracee 退出清理）；
+  与 Linux `ptrace_unlink` 清 ptrace flags 的行为对齐，但本仓库未逐行核对；
+- 未处理 group-stop / `SEIZE` 场景（P1-5）。
+
+### 4.3 GETREGSET / SETREGSET
 
 - `NT_PRSTATUS` = 216 字节（复用 `CUserRegsStruct`）；
 - `iovec` 的 `iov_len` 语义（实验表：0 / 100 / 216 / 4096）；
 - `NT_X86_XSTATE`（如 GDB 需要）；
 - 安全：用户 `iov_len` 不可信，固定上限。
 
-### 4.3 SYSCALL 停
+### 4.4 SYSCALL 停
 
 - `task.rs` 在 `handle_syscall` 前后各停一次；
 - `orig_rax` 在入口/出口的语义；
 - `PTRACE_O_TRACESYSGOOD` 下的 `SIGTRAP|0x80`。
 
-### 4.4 安全门
+### 4.5 安全门
 
 - capability + Yama 的调用链；
 - 负向测试：非祖先 / 重复 attach / attach 自己 / scope=3。
