@@ -63,6 +63,11 @@ pub(super) fn sys_ptrace(
                 .unwrap()
                 .enqueue_signal(Box::new(KernelSignal::new(SIGSTOP)));
         }
+        PtraceRequest::PTRACE_DETACH => {
+            let sig_num = parse_ptrace_injected_signal(data)?;
+
+            ctx.posix_thread.detach_tracee(tid, sig_num, ctx)?;
+        }
         PtraceRequest::PTRACE_PEEKTEXT | PtraceRequest::PTRACE_PEEKDATA => {
             let tracee = ctx.posix_thread.get_tracee(tid)?;
             let tracee = tracee.as_posix_thread().unwrap();
@@ -250,8 +255,8 @@ enum PtraceRequest {
     // PTRACE_SETFPREGS = 15,
     /// Attaches to a thread that is already running.
     PTRACE_ATTACH = 16,
-    // /// Detaches from an attached thread.
-    // PTRACE_DETACH = 17,
+    /// Detaches from an attached thread.
+    PTRACE_DETACH = 17,
     // /// Gets all extended floating-point registers used by the thread.
     // PTRACE_GETFPXREGS = 18,
     // /// Sets all extended floating-point registers used by the thread.
