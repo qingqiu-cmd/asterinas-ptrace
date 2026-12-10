@@ -51,6 +51,7 @@ let
     resolv_conf
     gdb
     demo
+    pkgs.strace
   ]
   ++ lib.optionals (benchmark != null) [ benchmark.package ]
   ++ lib.optionals (conformance != null) [ conformance.package ]
@@ -70,6 +71,7 @@ stdenvNoCC.mkDerivation {
     cp -r ${busybox}/bin/* $out/bin/
     cp ${gdb}/bin/gdb $out/bin/gdb
     cp ${demo}/bin/demo $out/bin/demo
+    cp ${pkgs.strace}/bin/strace $out/bin/strace
     ${lib.optionalString is_evtest_included ''
       cp -r ${pkgs.evtest}/bin/* $out/bin/
     ''}
