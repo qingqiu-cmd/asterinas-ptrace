@@ -34,6 +34,7 @@ let
     busybox
     etc
     resolv_conf
+    pkgs.strace  #把strace加入依赖清单
   ]
   ++ lib.optionals (benchmark != null) [ benchmark.package ]
   ++ lib.optionals (conformance != null) [ conformance.package ]
@@ -51,6 +52,7 @@ stdenvNoCC.mkDerivation {
     ln -sfn usr/lib $out/lib
     ln -sfn usr/lib64 $out/lib64
     cp -r ${busybox}/bin/* $out/bin/
+    cp ${pkgs.strace}/bin/strace $out/bin/strace   #把 strace 可执行文件复制到 /bin
     ${lib.optionalString is_evtest_included ''
       cp -r ${pkgs.evtest}/bin/* $out/bin/
     ''}
