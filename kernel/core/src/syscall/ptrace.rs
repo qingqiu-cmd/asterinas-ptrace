@@ -99,6 +99,47 @@ pub(super) fn sys_ptrace(
             let regs = tracee.ptrace_get_regs()?;
             ctx.user_space().write_val(data, &regs)?;
         }
+               #[cfg(target_arch = "x86_64")]
+        PtraceRequest::PTRACE_GETREGSET => {
+            use bytemuck::bytes_of; // 确保 kernel/Cargo.toml 依赖里有 bytemuck
+
+            // 1. 校验 regset 类型。NT_PRSTATUS 在 x86_64 上为 1
+            const NT_PRSTATUS: usize = 1;
+            if addr != NT_PRSTATUS {
+                return_errno_with_message!(Errno::EINVAL, "unsupported regset type");
+            }
+
+            // 2. 获取 tracee（你之前漏掉的）
+            let tracee = ctx.posix_thread.get_tracee(tid)?;
+            let tracee = tracee.as_posix_thread().unwrap();
+
+            // 3. 从用户空间读取 iovec 结构体
+            let iov_base: usize = ctx.user_space().read_val(data)?;
+            let iov_len: usize = ctx.user_space().read_val(data + 8)?; // +8 是 iov_len 偏移
+
+            // 4. Linux 语义：iov_len 必须是 regset->size（此处槽位大小为 8）的倍数
+            const REGSET_SIZE: usize = 8;
+            if iov_len % REGSET_SIZE != 0 {
+                return_errno_with_message!(Errno::EINVAL, "invalid iov_len alignment");
+            }
+
+            // 5. 计算实际拷贝长度：min(用户请求, 结构体总大小 216)
+            const TOTAL_SIZE: usize = 216;
+            let effective_len = core::cmp::min(iov_len, TOTAL_SIZE);
+
+            // 6. 获取寄存器并安全转成字节切片
+            let regs = tracee.ptrace_get_regs()?;
+            let regs_bytes: &[u8] = bytes_of(&regs); // 依赖 CUserRegsStruct 派生了 Pod
+
+            // 7. 写回用户空间 iov_base
+            ctx.user_space()
+                .write_bytes(iov_base, &regs_bytes[..effective_len])?;
+
+            // 8. 将实际写入长度写回 iovec.iov_len
+            ctx.user_space().write_val(data + 8, &effective_len)?;
+        }
+        
+
         #[cfg(target_arch = "x86_64")]
         PtraceRequest::PTRACE_SETREGS => {
             let tracee = ctx.posix_thread.get_tracee(tid)?;
