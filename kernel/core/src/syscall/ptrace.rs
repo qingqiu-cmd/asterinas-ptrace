@@ -127,43 +127,65 @@ pub(super) fn sys_ptrace(
             let regs = tracee.ptrace_get_regs()?;
             ctx.user_space().write_val(data, &regs)?;
         }
-               #[cfg(target_arch = "x86_64")]
+        #[cfg(target_arch = "x86_64")]
         PtraceRequest::PTRACE_GETREGSET => {
-            use bytemuck::bytes_of; // 确保 kernel/Cargo.toml 依赖里有 bytemuck
-
             // 1. 校验 regset 类型。NT_PRSTATUS 在 x86_64 上为 1
             const NT_PRSTATUS: usize = 1;
             if addr != NT_PRSTATUS {
                 return_errno_with_message!(Errno::EINVAL, "unsupported regset type");
             }
 
-            // 2. 获取 tracee（你之前漏掉的）
+            // 2. 获取 tracee
             let tracee = ctx.posix_thread.get_tracee(tid)?;
             let tracee = tracee.as_posix_thread().unwrap();
 
-            // 3. 从用户空间读取 iovec 结构体
+            // 3. 从用户空间读取 iovec
             let iov_base: usize = ctx.user_space().read_val(data)?;
-            let iov_len: usize = ctx.user_space().read_val(data + 8)?; // +8 是 iov_len 偏移
+            let iov_len: usize = ctx.user_space().read_val(data + 8)?;
 
-            // 4. Linux 语义：iov_len 必须是 regset->size（此处槽位大小为 8）的倍数
-            const REGSET_SIZE: usize = 8;
-            if iov_len % REGSET_SIZE != 0 {
+            // 4. Linux 语义：iov_len 必须是 8 的倍数
+            if iov_len % 8 != 0 {
                 return_errno_with_message!(Errno::EINVAL, "invalid iov_len alignment");
             }
 
-            // 5. 计算实际拷贝长度：min(用户请求, 结构体总大小 216)
-            const TOTAL_SIZE: usize = 216;
-            let effective_len = core::cmp::min(iov_len, TOTAL_SIZE);
+            // 5. 计算实际拷贝长度，最大 216
+            let effective_len = core::cmp::min(iov_len, 216);
 
-            // 6. 获取寄存器并安全转成字节切片
+            // 6. 获取寄存器
             let regs = tracee.ptrace_get_regs()?;
-            let regs_bytes: &[u8] = bytes_of(&regs); // 依赖 CUserRegsStruct 派生了 Pod
 
-            // 7. 写回用户空间 iov_base
-            ctx.user_space()
-                .write_bytes(iov_base, &regs_bytes[..effective_len])?;
+            // 7. 纯安全方式转成字节（不依赖 bytemuck，不使用 unsafe）
+            let mut regs_bytes = [0u8; 216];
+            regs_bytes[0..8].copy_from_slice(&regs.r15.to_ne_bytes());
+            regs_bytes[8..16].copy_from_slice(&regs.r14.to_ne_bytes());
+            regs_bytes[16..24].copy_from_slice(&regs.r13.to_ne_bytes());
+            regs_bytes[24..32].copy_from_slice(&regs.r12.to_ne_bytes());
+            regs_bytes[32..40].copy_from_slice(&regs.rbp.to_ne_bytes());
+            regs_bytes[40..48].copy_from_slice(&regs.rbx.to_ne_bytes());
+            regs_bytes[48..56].copy_from_slice(&regs.r11.to_ne_bytes());
+            regs_bytes[56..64].copy_from_slice(&regs.r10.to_ne_bytes());
+            regs_bytes[64..72].copy_from_slice(&regs.r9.to_ne_bytes());
+            regs_bytes[72..80].copy_from_slice(&regs.r8.to_ne_bytes());
+            regs_bytes[80..88].copy_from_slice(&regs.rax.to_ne_bytes());
+            regs_bytes[88..96].copy_from_slice(&regs.rcx.to_ne_bytes());
+            regs_bytes[96..104].copy_from_slice(&regs.rdx.to_ne_bytes());
+            regs_bytes[104..112].copy_from_slice(&regs.rsi.to_ne_bytes());
+            regs_bytes[112..120].copy_from_slice(&regs.rdi.to_ne_bytes());
+            regs_bytes[120..128].copy_from_slice(&regs.orig_rax.to_ne_bytes());
+            regs_bytes[128..136].copy_from_slice(&regs.rip.to_ne_bytes());
+            regs_bytes[136..144].copy_from_slice(&regs.cs.to_ne_bytes());
+            regs_bytes[144..152].copy_from_slice(&regs.eflags.to_ne_bytes());
+            regs_bytes[152..160].copy_from_slice(&regs.rsp.to_ne_bytes());
+            regs_bytes[160..168].copy_from_slice(&regs.ss.to_ne_bytes());
+            regs_bytes[168..176].copy_from_slice(&regs.fs_base.to_ne_bytes());
+            regs_bytes[176..184].copy_from_slice(&regs.gs_base.to_ne_bytes());
+            regs_bytes[184..192].copy_from_slice(&regs.ds.to_ne_bytes());
+            regs_bytes[192..200].copy_from_slice(&regs.es.to_ne_bytes());
+            regs_bytes[200..208].copy_from_slice(&regs.fs.to_ne_bytes());
+            regs_bytes[208..216].copy_from_slice(&regs.gs.to_ne_bytes());
 
-            // 8. 将实际写入长度写回 iovec.iov_len
+            // 8. 写回用户空间
+            ctx.user_space().write_bytes(iov_base, &regs_bytes[..effective_len])?;
             ctx.user_space().write_val(data + 8, &effective_len)?;
         }
         
@@ -307,7 +329,7 @@ enum PtraceRequest {
     // /// Single-steps the thread, and the next syscall will not be executed.
     // PTRACE_SYSEMU_SINGLESTEP = 32,
     // /// Gets register contents.
-    // PTRACE_GETREGSET = 0x4204,
+    PTRACE_GETREGSET = 0x4204,
     // /// Sets register contents.
     // PTRACE_SETREGSET = 0x4205,
 }
