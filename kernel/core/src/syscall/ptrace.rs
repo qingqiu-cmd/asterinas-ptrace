@@ -146,11 +146,11 @@ pub(super) fn sys_ptrace(
             regs_bytes[120..128].copy_from_slice(&regs.orig_rax.to_ne_bytes());
             regs_bytes[128..136].copy_from_slice(&regs.rip.to_ne_bytes());
             regs_bytes[136..144].copy_from_slice(&regs.cs.to_ne_bytes());
-            regs_bytes[144..152].copy_from_slice(&regs.eflags.to_ne_bytes());
+            regs_bytes[144..152].copy_from_slice(&regs.rflags.to_ne_bytes());
             regs_bytes[152..160].copy_from_slice(&regs.rsp.to_ne_bytes());
             regs_bytes[160..168].copy_from_slice(&regs.ss.to_ne_bytes());
-            regs_bytes[168..176].copy_from_slice(&regs.fs_base.to_ne_bytes());
-            regs_bytes[176..184].copy_from_slice(&regs.gs_base.to_ne_bytes());
+            regs_bytes[168..176].copy_from_slice(&regs.fsbase.to_ne_bytes());
+            regs_bytes[176..184].copy_from_slice(&regs.gsbase.to_ne_bytes());
             regs_bytes[184..192].copy_from_slice(&regs.ds.to_ne_bytes());
             regs_bytes[192..200].copy_from_slice(&regs.es.to_ne_bytes());
             regs_bytes[200..208].copy_from_slice(&regs.fs.to_ne_bytes());
@@ -301,6 +301,7 @@ enum PtraceRequest {
     // /// Single-steps the thread, and the next syscall will not be executed.
     // PTRACE_SYSEMU_SINGLESTEP = 32,
     // /// Gets register contents.
+    #[cfg(target_arch = "x86_64")]
     PTRACE_GETREGSET = 0x4204,
     // /// Sets register contents.
     // PTRACE_SETREGSET = 0x4205,
