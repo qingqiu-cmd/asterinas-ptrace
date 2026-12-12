@@ -188,7 +188,81 @@ pub(super) fn sys_ptrace(
             ctx.user_space().write_bytes(iov_base, &regs_bytes[..effective_len])?;
             ctx.user_space().write_val(data + 8, &effective_len)?;
         }
-        
+        #[cfg(target_arch = "x86_64")]
+        PtraceRequest::PTRACE_SETREGSET => {
+            // 1. 校验 regset 类型
+            const NT_PRSTATUS: usize = 1;
+            if addr != NT_PRSTATUS {
+                return_errno_with_message!(Errno::EINVAL, "unsupported regset type");
+            }
+
+            // 2. 获取 tracee
+            let tracee = ctx.posix_thread.get_tracee(tid)?;
+            let tracee = tracee.as_posix_thread().unwrap();
+
+            // 3. 读 iovec
+            let iov_base: usize = ctx.user_space().read_val(data)?;
+            let iov_len: usize = ctx.user_space().read_val(data + 8)?;
+
+            // 4. 长度校验
+            if iov_len % 8 != 0 {
+                return_errno_with_message!(Errno::EINVAL, "invalid iov_len alignment");
+            }
+            let effective_len = core::cmp::min(iov_len, 216);
+
+            // 5. 【关键】先获取当前的寄存器快照（作为底本）
+            let mut regs = tracee.ptrace_get_regs()?;
+
+            // 6. 把用户传来的数据读到一个临时的 [u8; 216] 里
+            let mut user_bytes = [0u8; 216];
+            ctx.user_space().read_bytes(iov_base, &mut user_bytes[..effective_len])?;
+
+            // 7. 将用户的数据覆盖到底本上（只覆盖前 effective_len 个字节）
+            let num_words = effective_len / 8;
+            for i in 0..num_words {
+                let mut word_bytes = [0u8; 8];
+                word_bytes.copy_from_slice(&user_bytes[i * 8..(i + 1) * 8]);
+                let val = usize::from_ne_bytes(word_bytes);
+                
+                // 依次覆盖 CUserRegsStruct 里的字段
+                match i {
+                    0 => regs.r15 = val,
+                    1 => regs.r14 = val,
+                    2 => regs.r13 = val,
+                    3 => regs.r12 = val,
+                    4 => regs.rbp = val,
+                    5 => regs.rbx = val,
+                    6 => regs.r11 = val,
+                    7 => regs.r10 = val,
+                    8 => regs.r9 = val,
+                    9 => regs.r8 = val,
+                    10 => regs.rax = val,
+                    11 => regs.rcx = val,
+                    12 => regs.rdx = val,
+                    13 => regs.rsi = val,
+                    14 => regs.rdi = val,
+                    15 => regs.orig_rax = val,
+                    16 => regs.rip = val,
+                    17 => regs.cs = val,
+                    18 => regs.rflags = val,
+                    19 => regs.rsp = val,
+                    20 => regs.ss = val,
+                    21 => regs.fsbase = val,
+                    22 => regs.gsbase = val,
+                    23 => regs.ds = val,
+                    24 => regs.es = val,
+                    25 => regs.fs = val,
+                    26 => regs.gs = val,
+                    _ => unreachable!(),
+                }
+            }
+
+            // 8. 将修改后的完整寄存器写回内核
+            tracee.ptrace_set_regs(regs)?;
+
+            // 9. 写回 iovec.iov_len
+            ctx.user_space().write_val(data + 8, &effective_len)?;
+        }
 
         #[cfg(target_arch = "x86_64")]
         PtraceRequest::PTRACE_SETREGS => {
@@ -331,6 +405,7 @@ enum PtraceRequest {
     // /// Gets register contents.
     #[cfg(target_arch = "x86_64")]
     PTRACE_GETREGSET = 0x4204,
-    // /// Sets register contents.
-    // PTRACE_SETREGSET = 0x4205,
+    /// Sets register contents.
+    #[cfg(target_arch = "x86_64")]
+    PTRACE_SETREGSET = 0x4205,
 }
