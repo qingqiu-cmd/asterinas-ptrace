@@ -167,6 +167,17 @@ impl PosixThread {
         let status = self.get_tracee_status()?;
         status.set_regs(regs)
     }
+    #[cfg(target_arch = "x86_64")]
+    pub(crate) fn ptrace_get_fpu_bytes(&self) -> Result<Vec<u8>> {
+        let status = self.get_tracee_status()?;
+        status.get_fpu_bytes()
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    pub(crate) fn ptrace_set_fpu_bytes(&self, bytes: &[u8]) -> Result<()> {
+        let status = self.get_tracee_status()?;
+        status.set_fpu_bytes(bytes)
+    }
 
     /// Reads one word in the tracee's USER area.
     ///
@@ -492,6 +503,8 @@ impl TraceeStatus {
             state.gs_base = Some(supp.gs_base().get());
             state.user_context = Some(user_ctx.clone());
             state.set_orig_syscall_ret(ctx.thread_local.orig_syscall_ret());
+            // 将 state.fpu_context = Some(supp.fpu().lock().clone());
+            state.fpu_context = Some(supp.fpu().get().clone());
         }
         self.is_stopped.store(true, Ordering::Relaxed);
         drop(state);
@@ -540,6 +553,7 @@ impl TraceeStatus {
             supp.gs_base().set(state.gs_base.take().unwrap());
             ctx.thread_local
                 .set_orig_syscall_ret(state.take_orig_syscall_ret());
+            supp.fpu().set(state.fpu_context.take().unwrap());
         }
 
         PtraceStopResult::Continued(signal)
@@ -650,6 +664,26 @@ impl TraceeStatus {
         )?;
         state.orig_syscall_ret = regs.orig_rax;
 
+        Ok(())
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    pub(super) fn get_fpu_bytes(&self) -> Result<Vec<u8>> {
+        let state = self.state.lock();
+        self.check_ptrace_stopped(&state)?;
+        let fpu = state.fpu_context.as_ref().unwrap();
+        Ok(fpu.as_bytes().to_vec())
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    pub(super) fn set_fpu_bytes(&self, bytes: &[u8]) -> Result<()> {
+        let mut state = self.state.lock();
+        self.check_ptrace_stopped(&state)?;
+        let fpu = state.fpu_context.as_mut().unwrap();
+        
+        // 假设 FpuContext 提供了可变字节切片的方法（如果没有，看下面说明）
+        let fpu_bytes = fpu.as_bytes_mut(); 
+        fpu_bytes[..bytes.len()].copy_from_slice(bytes);
         Ok(())
     }
 
@@ -781,6 +815,8 @@ struct TraceeState {
     /// or [`Self::NOT_A_SYSCALL`] for non-syscall stops.
     #[cfg(target_arch = "x86_64")]
     orig_syscall_ret: usize,
+    #[cfg(target_arch = "x86_64")]
+    fpu_context: Option<ostd::arch::cpu::context::FpuContext>,
 }
 
 impl TraceeState {
@@ -799,6 +835,8 @@ impl TraceeState {
             gs_base: None,
             #[cfg(target_arch = "x86_64")]
             orig_syscall_ret: Self::NOT_A_SYSCALL,
+            #[cfg(target_arch = "x86_64")]
+            fpu_context: None,
         }
     }
 
