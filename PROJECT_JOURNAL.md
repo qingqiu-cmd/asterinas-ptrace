@@ -24,9 +24,9 @@
 | M1 ATTACH 停住 | 12/02 | 父进程 attach 子进程，`waitpid` 得到 `WSTOPSIG==SIGSTOP` | ✅ 11/29 |
 | M2 DETACH 干净 | 12/04 | detach 后子进程正常退出；注入信号能送达 | ⬜ |
 | M3 GETREGSET | 12/04 | `GETREGSET(NT_PRSTATUS)` 与 `GETREGS` 字段一致 | ⬜ |
-| M4 GDB 全链路 | 12/10 | guest 内 `gdb -p` 能停住、看寄存器、单步、断点、detach | ⬜ |
+| M4 GDB 全链路 | 12/10 | guest 内 `gdb -p` 能停住、看寄存器、单步、断点、detach | ✅ #19 |
 | M5 strace 全链路 | 12/11 | guest 内 `strace -p` 能打印 `openat` | ⬜ |
-| M6 kselftest | 12/17 | `x86:ptrace_syscall_64` 从 blocklist 移除并通过（或记录部分通过原因） | ⬜ |
+| M6 kselftest | 12/17 | `x86:ptrace_syscall_64` 从 blocklist 移除并通过（或记录部分通过原因） | 🟡 部分通过（原因见设计 §6.2） |
 | M7 证据齐 | 12/18 | 差分矩阵 + 性能表 + 创新负例 + 设计文档 80% + 视频脚本 | ⬜ |
 | M8 构建完成 | 12/20 | 全量回归 + demo 彩排通过；**代码冻结** | ⬜ |
 | M9 提交完成 | 12/23 | 视频 + README 链接 + GitLab 镜像 + 平台提交 | ⬜ |

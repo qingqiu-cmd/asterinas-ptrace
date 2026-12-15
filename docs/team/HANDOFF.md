@@ -60,8 +60,8 @@ docker ps -a --filter ancestor=asterinas/dev:0.19.0-20261012
 
 - `pwd` = `/home/oscamp/asterinas`
 - `origin` = GitHub（SSH）；`gitlab` = 比赛 GitLab（HTTPS）；`upstream` = Asterinas
-- HEAD = `b2f3ffd8d`（PR #16 之后）
-- 主工作区在 `main`、干净；另有 worktree `.worktrees/p1-invariants`（`feat/p1-invariants`，待合）
+- HEAD = `902d46c7b`（PR #19 之后）
+- 主工作区在 `main`、干净；`docs/gdb-notes`、`feat/p1-nonancestor-negative` 待合
 - 容器可能停着：用 `docker ps -a` 查
 
 如果和上面不一致，**以仓库为准**，并在回复里告诉用户“状态已变化”。
@@ -103,23 +103,25 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 
 | 项 | 状态 |
 |---|---|
-| 本地 `main` | `b2f3ffd8d`（PR #16），与 `origin/main` 同步 |
-| GitHub PR | #1–#16 已合并（含 P1-2 #8、P1-4 #14、GETREGSET #15、FPU #16） |
-| GitLab `main`/`master` | 上次镜像在 12/08（`2e8c546ca`），之后没再 mirror；提交前要重新跑 |
+| 本地 `main` | `902d46c7b`（PR #19），与 `origin/main` 同步 |
+| GitHub PR | #1–#19 已合并（含 P1-2 #8、P1-4 #14、GETREGSET #15、FPU #16、P1-3 #18、GDB+strace #19） |
+| GitLab `main`/`master` | 已在 `902d46c7b`（12/15 镜像） |
 | **P1-1 ATTACH** | ✅ #6（`attach_basic` 7/7） |
 | **P1-2 DETACH** | ✅ #8（`detach_basic` 35/35） |
-| **P1-3 状态机不变量** | 🟡 已写、待合（`feat/p1-invariants`，worktree `.worktrees/p1-invariants`，`23ca72b4a`） |
-| **P1-4 负向测试** | ✅ #14（`negative` 16/16） |
+| **P1-3 状态机不变量** | ✅ #18 |
+| **P1-4 负向测试** | ✅ #14（`negative` 16/16）；12/15 新增非祖先用例（`feat/p1-nonancestor-negative`，待合） |
 | **P1-5 SEIZE** | ⬜ stretch |
 | **P1-6 FPU 保存** | ✅ 随 FPU #16 合入（P1 接手） |
 | **P2 GETREGSET/FPU** | ✅ #15、#16（P1 接手完成，`getregset_basic` 25/25、`getregset_fpu` 27/27） |
 | **P3 GDB/strace** | ✅ strace 已随 #19 合入；GDB 已调研并实测，见下一行 |
 | **M4 GDB** | ✅ `#19`：guest 里 GDB 17.2 的 attach/断点/单步/detach、交互式 `gdb -q -p`、`run` 都通过；录屏待做 |
-| 工作区 | 主工作区 `main` 干净；个人文件走本地 exclude；另有 P1-3 的 worktree |
+| **M6 kselftest** | 🟡 部分通过：kselftest 6.18 构建不含 `ptrace_syscall_32/64`（需 32 位支持），原因见设计 §6.2 |
+| 工作区 | 主工作区 `main` 干净；`docs/gdb-notes`（文档）、`feat/p1-nonancestor-negative`（非祖先用例）待合；个人文件走本地 exclude |
 | 容器 | `amazing_shockley`（`docker ps -a` 确认） |
 
-> **重要**：12/15，距 12/20 只剩 5 天。P1-2/P1-4、GETREGSET、FPU、P1-3（#18）都合了；
-> GDB 端到端 + strace 已合（#19）。
+> **重要**：12/15，距 12/20 只剩 5 天。P1-2/P1-4、GETREGSET、FPU、P1-3（#18）、
+> GDB 端到端 + strace（#19）都合了；M6 记为部分通过（原因见设计 §6.2）。
+> 文档更新（`docs/gdb-notes`）和非祖先用例（`feat/p1-nonancestor-negative`）还没合。
 
 ---
 
@@ -443,9 +445,9 @@ git branch -d feat/p1-detach
 
 1. 读本文件 + `docs/team/NOTES_GETREGSET_FPU.md` + `docs/ptrace-design.md` 的 §4.2/§4.3；
 2. `git log/status`、`git worktree list` 校验；
-3. 看 PR #14/#15/#16 的合并状态，`feat/p1-invariants` 有没有合；
+3. 看 PR #18/#19 的合并状态，M6 结论（设计 §6.2），以及待合的 `docs/gdb-notes`、`feat/p1-nonancestor-negative`；
 4. 15 分钟闭卷复盘（调用链 + 状态机 + 5 问表），不要 90 分钟；
-5. 下一件事：GDB 端到端（M4）或合 P1-3。
+5. 下一件事：M7 证据（Demo 脚本/录屏、设计 §3/§4.4/§5/§7/§8）；M6 已记为部分通过。
 
 ---
 
@@ -460,8 +462,8 @@ git branch -d feat/p1-detach
 
 项目：在星绽上实现 Linux 兼容的 ptrace，让 GDB/strace 能用；
 比赛 12/20 全部构建完成、12/23 提交完成。当前 12/15（以实际日期为准），距 12/20 约 5 天。
-当前：P1-1/2/4 已合；GETREGSET #15、FPU #16 已合；P1-3 #18 已合；
-GDB 已调研并实测（research/gdb-in-guest 待合）。
+当前：P1-1/2/3/4 已合（#18）；GETREGSET #15、FPU #16、GDB+strace #19 已合；
+M6 kselftest 部分通过（原因见设计 §6.2）。
 
 我的目标：学会独立设计模块，不是让你代写。
 工作方式：
