@@ -470,19 +470,18 @@ ptrace(ATTACH, tid)
 | detach 一个没被 trace 的进程 | `ESRCH` | `tracees` 表查不到 |
 | GETREGS 一个没被 trace 的进程 | `ESRCH` | 同上（表就是权限） |
 | 非 tracer 的另一进程对 tracee 调 GETREGS / DETACH | `ESRCH` | 即使同 uid、同权限，不在表里也操作不了 |
+| 非祖先的 tracer（target 和 tracer 都降为 uid/gid 1000） | `EPERM` | capability 门放行（同 uid）后，Yama scope=1 因“非祖先”拒绝 |
 
->`detach_basic.c` 还覆盖：跑着时 DETACH→`ESRCH`、重复 DETACH→`ESRCH`；
+> `detach_basic.c` 还覆盖：跑着时 DETACH→`ESRCH`、重复 DETACH→`ESRCH`；
 >两个文件开头用 `SKIP_TEST_IF(scope == 3)` 处理 Yama 的 NoAttach 配置。
+>非祖先用例只在 scope=1 时执行（0/2 的语义不同），并且需要 root 来把两个子进程降到
+>uid/gid 1000。
 
 #### 已知缺口
 
-1. **非祖先进程 attach**：内核实现是 Yama Relational（`yama.rs:128` 默认 scope=1）
-   且 root 持有 `CAP_SYS_PTRACE`，测试又以 root 运行，所以“非祖先 → EPERM”目前造不出来；
-   要测需要把 tracer 降权到非 root（如 uid 1000）并把 target 留在 root，或控制
-   `CAP_SYS_PTRACE`。已记入 `journal/p1.md`；P1-4 已合（#14），这条还没补。
-2. **非主线程 tracer（EOPNOTSUPP）**：`ptrace/` 测试目录目前只链接 `-no-pie`，
+1. **非主线程 tracer（EOPNOTSUPP）**：`ptrace/` 测试目录目前只链接 `-no-pie`，
    没有 `-pthread`；要测需要先决定是否给该目录加 pthread 链接。
-3. **scope=3 的拒绝行为**：`YamaScope::NoAttach` 一旦设置不可降回（`yama.rs:88-99`），
+2. **scope=3 的拒绝行为**：`YamaScope::NoAttach` 一旦设置不可降回（`yama.rs:88-99`），
    会污染同一进程后续的测试，所以只做跳过、不主动设置。
 
 ---
