@@ -69,14 +69,14 @@ GDB 和 strace 现在都优先用这个带标签的料箱。**P2 的工作就是
 
 | 赛题能力 | 人话 | 对应 request | 现在有没有 | 谁负责 |
 |---|---|---|---|---|
-| 附着 / 分离 | 老师抓住 / 放开学生 | `ATTACH` / `DETACH` | ❌ 没有 | **P1** |
+| 附着 / 分离 | 主管接管 / 放开员工 | `ATTACH` / `DETACH` | ❌ 没有 | **P1** |
 | 内存读写 | 看 / 改草稿纸 | `PEEKDATA` / `POKEDATA` | ✅ 有 | P1 维护 |
-| 通用寄存器 | 看 / 改铅笔盒 | `GETREGS` / `SETREGS` / `GETREGSET` | 部分有 | **P2** |
+| 通用寄存器 | 看 / 改工序单 | `GETREGS` / `SETREGS` / `GETREGSET` | 部分有 | **P2** |
 | 单步 | 走一步停一下 | `SINGLESTEP` | ✅ 有 | P3 验证 |
 | 断点 | 到某一行就停 | `POKEDATA(0xCC)` + `CONT` | ✅ 有 | P3 验证 |
 | 观察点 | 某个变量被改就停 | `POKEUSER` 写 DR0–DR7 | ❌ 没有（难） | **P2** |
 | 系统调用追踪 | 记录每次进内核 | `SYSCALL` + `GETREGSET` | 部分有 | P1 + P2 |
-| 最小权限 | 门卫 | Yama / capability | ✅ 有 | P1 写负向测试 |
+| 最小权限 | 门禁 / 审批岗 | Yama / capability | ✅ 有 | P1 写负向测试 |
 
 > “部分有” = 有 `GETREGS`，但没有 `GETREGSET`。
 
@@ -93,7 +93,7 @@ GDB 和 strace 现在都优先用这个带标签的料箱。**P2 的工作就是
               ▼
         sys_ptrace 分发                       ← P1
               │
-              ├── 门卫：capability → Yama      ← 已有，P1 只调用
+              ├── 门禁：capability → Yama      ← 已有，P1 只调用
               ├── 状态机：stop/resume/detach   ← P1
               └── 寄存器翻译：GETREGSET        ← P2
                         │
@@ -118,7 +118,7 @@ GDB 和 strace 现在都优先用这个带标签的料箱。**P2 的工作就是
 > P2 给细心、愿意查手册的人；P3 给喜欢写脚本、做文档、做 Demo 的人。
 > 如果队里有人比你更强，让他打 P1——P1 是关键路径。
 
-### P1 · 内核主干（“门卫 + 红绿灯”）
+### P1 · 内核主干（“门禁 + 挂牌 / 复工”）
 
 **一句话**：让“attach 别人”在内核里成立，并保证任何时刻状态不乱。
 
@@ -130,7 +130,7 @@ GDB 和 strace 现在都优先用这个带标签的料箱。**P2 的工作就是
      （这个 API 已经存在，`kernel/core/src/process/pid_table.rs:117`，
      用法参考 `kernel/core/src/process/kill.rs:93`）；
    - 拒绝“自己抓自己 / 同进程”；
-   - 调现成的 `check_alien_access_from(..., ATTACH_WITH_REAL_CREDS)` 过门卫；
+   - 调现成的 `check_alien_access_from(..., ATTACH_WITH_REAL_CREDS)` 过门禁；
    - 调现成的 `attach_to(...)` 建立 tracer 关系；
    - 给目标发一个 `SIGSTOP`，让它在“信号停”上停下来。
 2. `PTRACE_DETACH`（值 17）：
@@ -163,7 +163,7 @@ Yama 的 scope 含义。
 **验收**：父进程 attach 子进程，`waitpid` 收到 `WIFSTOPPED && WSTOPSIG==SIGSTOP`；
 `detach` 后子进程能正常退出。
 
-### P2 · 寄存器翻译（“把铅笔盒装进带标签的盒子”）
+### P2 · 寄存器翻译（“把工序单装进带标签的料箱”）
 
 **一句话**：把内核里的寄存器状态，翻译成 Linux 规定的那一小段字节；反过来也行。
 
@@ -325,7 +325,7 @@ Yama 的 scope 含义。
 | 天 | 三个人一起 | P1 | P2 | P3 |
 |---|---|---|---|---|
 | D1 | 建仓库、clone、读 `man ptrace` | 读 `ptrace/mod.rs` 的 stop/resume | 读 `arch/x86/ptrace.rs` 的 `REG_RULES` | 读 `run_test.sh` + `sctrace/README` |
-| D2 | 认领角色、把任务建成 issue | 写 ATTACH 的“找 thread + 门卫” | 写 `NT_PRSTATUS` 序列化 | 在容器里试构建带 strace 的 initramfs |
+| D2 | 认领角色、把任务建成 issue | 写 ATTACH 的“找 thread + 门禁” | 写 `NT_PRSTATUS` 序列化 | 在容器里试构建带 strace 的 initramfs |
 | D3 | 各自开发 | 接 SIGSTOP，跑通第一次 stop | 接 `PTRACE_GETREGSET` 的 match 分支 | 写 `attach_basic.c`，先在 Linux 上跑 |
 | D4 | 各自开发 | 处理“已经停了 / 已经死了”的边界 | 处理 iovec 的 `len` 语义 | 把测试接进 `run_test.sh` |
 | D5 | **周会 + Demo** | attach 子进程停住 | `GETREGSET` 与 `GETREGS` 一致 | 回归里出现新用例（可以是红的） |
