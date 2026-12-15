@@ -1,6 +1,8 @@
 # 比赛提交清单
 
-> **硬截止：12/20 全部构建完成；12/23 全部提交完成。**
+> **硬截止：12/20 全部构建完成；12/24 全部提交完成（内部目标 12/23）。**
+>
+> 12/15 晚更新：最终截止 12/24，内部目标 12/23；代码冻结安排见 `docs/team/HANDOFF.md` §10/§14。
 > 官方平台：<https://os.educg.net>
 > 本文件按赛题截图整理；平台若有更新，以平台通知为准。
 
@@ -16,9 +18,9 @@
 | 12/10 | M4 GDB 全链路 | P1 + P2 + P3 |
 | 12/11 | M5 strace `-p` 全链路 | P1 + P2 + P3 |
 | 12/17 | M6 kselftest（或记录部分通过原因） | P1 |
-| **12/18** | **代码冻结**：不再加新功能 | 全体 |
+| **12/18** | **功能冻结**：不再加新功能；12/19 内核冻结；12/20 全部代码冻结 | 全体 |
 | **12/20** | **全部构建完成**：全量回归 + demo 彩排 | 全体 |
-| **12/21–12/23** | 录屏、README、GitLab 镜像、平台提交 | P3 主责 |
+| **12/21–12/24** | 录屏、README、GitLab 镜像、平台提交 | P3 主责 |
 
 ---
 
@@ -33,13 +35,13 @@
 |---|---|---|---|
 | **GitHub** `qingqiu-cmd/asterinas-ptrace` | 日常开发仓库 | 开分支、PR、review、跑测试、写日志 | 三个人每天 |
 | **比赛 GitLab** `.../asterinasptrace-hfut` | **官方提交仓库** | 归档、评测、评委看 | 队长在里程碑镜像 |
-| **比赛平台** `os.educg.net` | 提交入口 | 点“提交GitLab仓库”归档、填仓库地址 | 队长 12/23 |
+| **比赛平台** `os.educg.net` | 提交入口 | 点“提交GitLab仓库”归档、填仓库地址 | 队长 12/24 |
 
 - 两个平台**不互通**，没有自动同步；`git push` 是唯一的桥。
 - 同一份 commit 推到两边，**hash 一样、作者一样、历史一样**。
 - **不要**在 GitLab 上日常开分支/PR，否则两边历史分叉，合并很痛。
 - 镜像用 `./tools/team/mirror.sh`（推 `main → master` + `main`）。
-- 不要等到最后才推：至少 12/13、12/18、12/20、12/23 各推一次。
+- 不要等到最后才推：至少 12/13、12/18、12/20、12/24 各推一次。
   （最后一次性 `git push` 也会带完整历史，但风险集中，忘记点归档就前功尽弃。）
 
 > **平台页面实测（11/28）**
@@ -206,7 +208,7 @@ GitLab → **Settings → General → Visibility, project features, permissions*
 
 可能需要几百 MB，且旧对象可能已从上游删除；22 天里不值得赌。
 
-### 2.5 归档（真正的“提交”动作，12/23 做）
+### 2.5 归档（真正的“提交”动作，12/24 做）
 
 1. 最后一次 `git push gitlab main:master`；
 2. 回比赛页面，点黄色 **“提交GitLab仓库”**；
@@ -217,7 +219,7 @@ GitLab → **Settings → General → Visibility, project features, permissions*
 > 提交表单里只填**仓库地址**（浏览器地址栏的 GitLab 项目 URL，不带尾部斜杠、不加空格）。
 > 如果平台校验失败，再试 Clone 里的 HTTPS 地址（带 `.git`）。
 
-**镜像时点**：12/06、12/13、12/18、12/20、12/23（提交前最后一次）。
+**镜像时点**：12/06、12/13、12/18、12/20、12/24（提交前最后一次）。
 用 `./tools/team/mirror.sh` 一次推 `main` + `master`。
 
 ---
@@ -229,7 +231,7 @@ GitLab → **Settings → General → Visibility, project features, permissions*
 | **工程文件** | 完整工程；源码（有注释，中英文均可）；辅助编译、辅助建立编译环境的文件 | 本仓库 + Docker 镜像 + `Makefile` + `docs/team/ONBOARDING.md` §2 + `docs/ptrace-design.md` §10 | P1 | 12/20 |
 | **设计文档** | 思路过程、各模块设计、实现重点与创新点、功能与性能测试（含与类似项目对比） | `docs/ptrace-design.md`（含 §6 对比、§7 性能、§8 创新） | P1+P2 | 12/22 |
 | **过程性资料** | 各阶段过程文档、开发历史、线上仓库提交记录 | `PROJECT_JOURNAL.md`、`docs/team/journal/*.md`、GitLab commit/PR 记录、`docs/competition/commit-history.txt` | P3 | 12/22 |
-| **演示视频** | 视频，**README 里给出链接** | 5 分钟录屏；`docs/competition/DEMO_SCRIPT.md` | P3 | 12/23 |
+| **演示视频** | 视频，**README 里给出链接** | 5 分钟录屏；`docs/competition/DEMO_SCRIPT.md` | P3 | 12/24 |
 
 ### 3.1 工程文件检查
 
@@ -282,7 +284,7 @@ git log --since=2026-11-28 \
 根目录 `README.md` 顶部已加“比赛作品”区块，提交前确认：
 
 - [ ] 项目一句话；
-- [ ] **演示视频链接**（12/23 前填）；
+- [ ] **演示视频链接**（12/24 前填）；
 - [ ] 设计文档链接；
 - [ ] 使用/复现手册链接；
 - [ ] 构建与运行命令（Docker + `make kernel` + `make run_kernel`）；
@@ -290,7 +292,7 @@ git log --since=2026-11-28 \
 
 ---
 
-## 5. 提交前最终 checklist（12/23）
+## 5. 提交前最终 checklist（12/24）
 
 - [ ] GitLab `main` 是最新代码，`git status` 干净；
 - [ ] GitLab 项目名/描述符合 `XX-Y` 和“高校/队伍ID/队名/选题/项目名”；

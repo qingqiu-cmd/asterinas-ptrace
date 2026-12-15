@@ -625,7 +625,8 @@ test_getregset_fpu    summary: 27 tests passed, 0 tests failed
 
 ## 8. 创新点（claim → mechanism → evidence）
 
-> TODO(P1+P3, 12/18)。最多 2 个主打 + 1 个可选，不要摊大饼。
+> 状态（12/15 晚）：已落地的是“状态机不变量 + 负向测试 + 真实 GDB/strace 验收”；§8.1 的 A-lite、§8.2 的差分/性能在 12/16–12/19 落地。
+> 当前对评委最有说服力的三条差异见 `README.md` 的“创新点与我们的不同”。
 
 ### 8.1 类型状态化的调试会话（A-lite）
 

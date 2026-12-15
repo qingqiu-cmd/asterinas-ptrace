@@ -1,14 +1,25 @@
-<!-- 比赛提交信息：12/23 前把演示视频链接补上 -->
+<!-- 比赛提交信息：12/24 前把演示视频链接补上 -->
 # 星绽 ptrace（比赛作品）
 
 本项目旨在给星绽装一套 ptrace（调试器接口），让 GDB、strace 这样的工具能够接入使用，从而暂停、查看、修改另一个程序。
 
-- **演示视频**：<!-- TODO(12/23): 填入视频链接 -->（12/23 前补）
+- **演示视频**：<!-- TODO(12/24): 填入视频链接 -->（12/24 前补）
 - **设计文档**：[docs/ptrace-design.md](docs/ptrace-design.md)
 - **加入/复现手册**：[docs/team/ONBOARDING.md](docs/team/ONBOARDING.md)
 - **比赛提交清单**：[docs/competition/SUBMISSION.md](docs/competition/SUBMISSION.md)
 
 **参赛信息**：项目名称 `TODO（XX-Y）` ｜ 选题方向 `TODO` ｜ 队伍 `CAS大法好队`（队伍 ID `TODO`）｜ 高校 `TODO`
+
+## 创新点与我们的不同
+
+本项目不把“实现更多 ptrace request”当作唯一目标，验收标准是**真实 GDB/strace 能在 guest 里使用**。
+
+1. **真实工具验收（已落地）**：guest 内 GDB 17.2 完成 attach → `break bump` → `continue` → `info registers` → `stepi` → `detach`；strace 7.1 能 `-p` 跟踪系统调用，`strace -e trace=openat` 能看到 `openat`。不是只跑单测，也不是用 QEMU gdbstub 代替。
+2. **状态机不变量 + 负向测试（已落地）**：把 stop/resume/detach/wait 的非法组合写成 `debug_assert`（I1–I5），配 16/16 负向用例（含非祖先 EPERM 7/7）和 17 个用例、142 条断言的 ptrace 套件。
+3. **类型状态化的用户态调试库 A-lite（计划中）**：用 `ptrace-rs` 把 attach/stop/detach 阶段编码进 Rust 类型，配 `trybuild` 编译失败负例。
+4. **与 Linux 的差分 + 性能（计划中）**：同一份测试在 Linux/星绽比较，并给出 attach 延迟等指标，避免“只在我这里能跑”。
+
+完整论证见 [docs/ptrace-design.md](docs/ptrace-design.md) 的“创新点”一节。
 
 ---
 
