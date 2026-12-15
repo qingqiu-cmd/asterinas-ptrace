@@ -9,6 +9,7 @@ ifneq ($(HOST_PLATFORM), x86_64-linux)
 C_OBJS_FILTER += \
 	attach_basic \
 	detach_basic \
+	getregset_basic \
 	negative \
 	debuggee \
 	debugger \

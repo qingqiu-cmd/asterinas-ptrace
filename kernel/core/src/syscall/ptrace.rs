@@ -129,8 +129,10 @@ pub(super) fn sys_ptrace(
         }
         #[cfg(target_arch = "x86_64")]
         PtraceRequest::PTRACE_GETREGSET => {
-            // 1. 校验 regset 类型。NT_PRSTATUS 在 x86_64 上为 1
+            // Linux defines NT_PRSTATUS as 1 on x86-64.
             const NT_PRSTATUS: usize = 1;
+            // `struct user_regs_struct` has 27 words (216 bytes) on x86-64.
+            const PRSTATUS_SIZE: usize = size_of::<arch_ptrace::CUserRegsStruct>();
             if addr != NT_PRSTATUS {
                 return_errno_with_message!(Errno::EINVAL, "unsupported regset type");
             }
@@ -143,19 +145,21 @@ pub(super) fn sys_ptrace(
             let iov_base: usize = ctx.user_space().read_val(data)?;
             let iov_len: usize = ctx.user_space().read_val(data + 8)?;
 
-            // 4. Linux 语义：iov_len 必须是 8 的倍数
+            // Linux rejects a length that is not a multiple of the word size.
+            // Verified on Linux 6.6: len=100 returns EINVAL, len=8/104 work.
             if iov_len % 8 != 0 {
                 return_errno_with_message!(Errno::EINVAL, "invalid iov_len alignment");
             }
 
-            // 5. 计算实际拷贝长度，最大 216
-            let effective_len = core::cmp::min(iov_len, 216);
+            // Linux copies min(iov_len, sizeof(struct user_regs_struct)) bytes
+            // and writes the copied length back to iov_len.
+            let effective_len = core::cmp::min(iov_len, PRSTATUS_SIZE);
 
             // 6. 获取寄存器
             let regs = tracee.ptrace_get_regs()?;
 
-            // 7. 纯安全方式转成字节（不依赖 bytemuck，不使用 unsafe）
-            let mut regs_bytes = [0u8; 216];
+            // Serialize by hand instead of transmuting the struct (safe Rust).
+            let mut regs_bytes = [0u8; PRSTATUS_SIZE];
             regs_bytes[0..8].copy_from_slice(&regs.r15.to_ne_bytes());
             regs_bytes[8..16].copy_from_slice(&regs.r14.to_ne_bytes());
             regs_bytes[16..24].copy_from_slice(&regs.r13.to_ne_bytes());
@@ -184,14 +188,16 @@ pub(super) fn sys_ptrace(
             regs_bytes[200..208].copy_from_slice(&regs.fs.to_ne_bytes());
             regs_bytes[208..216].copy_from_slice(&regs.gs.to_ne_bytes());
 
-            // 8. 写回用户空间
-            ctx.user_space().write_bytes(iov_base, &regs_bytes[..effective_len])?;
+            // Copy the prefix and report how many bytes were actually written.
+            ctx.user_space()
+                .write_bytes(iov_base, &regs_bytes[..effective_len])?;
             ctx.user_space().write_val(data + 8, &effective_len)?;
         }
         #[cfg(target_arch = "x86_64")]
         PtraceRequest::PTRACE_SETREGSET => {
-            // 1. 校验 regset 类型
+            // Linux defines NT_PRSTATUS as 1 on x86-64.
             const NT_PRSTATUS: usize = 1;
+            const PRSTATUS_SIZE: usize = size_of::<arch_ptrace::CUserRegsStruct>();
             if addr != NT_PRSTATUS {
                 return_errno_with_message!(Errno::EINVAL, "unsupported regset type");
             }
@@ -204,18 +210,20 @@ pub(super) fn sys_ptrace(
             let iov_base: usize = ctx.user_space().read_val(data)?;
             let iov_len: usize = ctx.user_space().read_val(data + 8)?;
 
-            // 4. 长度校验
+            // See the GETREGSET branch: Linux requires a word-aligned length
+            // and applies the complete words contained in it.
             if iov_len % 8 != 0 {
                 return_errno_with_message!(Errno::EINVAL, "invalid iov_len alignment");
             }
-            let effective_len = core::cmp::min(iov_len, 216);
+            let effective_len = core::cmp::min(iov_len, PRSTATUS_SIZE);
 
             // 5. 【关键】先获取当前的寄存器快照（作为底本）
             let mut regs = tracee.ptrace_get_regs()?;
 
-            // 6. 把用户传来的数据读到一个临时的 [u8; 216] 里
-            let mut user_bytes = [0u8; 216];
-            ctx.user_space().read_bytes(iov_base, &mut user_bytes[..effective_len])?;
+            // 6. 把用户传来的数据读到一个临时缓冲区里
+            let mut user_bytes = [0u8; PRSTATUS_SIZE];
+            ctx.user_space()
+                .read_bytes(iov_base, &mut user_bytes[..effective_len])?;
 
             // 7. 将用户的数据覆盖到底本上（只覆盖前 effective_len 个字节）
             let num_words = effective_len / 8;
@@ -223,7 +231,7 @@ pub(super) fn sys_ptrace(
                 let mut word_bytes = [0u8; 8];
                 word_bytes.copy_from_slice(&user_bytes[i * 8..(i + 1) * 8]);
                 let val = usize::from_ne_bytes(word_bytes);
-                
+
                 // 依次覆盖 CUserRegsStruct 里的字段
                 match i {
                     0 => regs.r15 = val,
