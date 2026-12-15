@@ -60,8 +60,8 @@ docker ps -a --filter ancestor=asterinas/dev:0.19.0-20261012
 
 - `pwd` = `/home/oscamp/asterinas`
 - `origin` = GitHub（SSH）；`gitlab` = 比赛 GitLab（HTTPS）；`upstream` = Asterinas
-- HEAD = `902d46c7b`（PR #19 之后）
-- 主工作区在 `main`、干净；`docs/gdb-notes`、`feat/p1-nonancestor-negative` 待合
+- HEAD = `b06a677dc`（PR #22 之后）
+- 主工作区在 `main`、干净；没有 worktree / 待合分支
 - 容器可能停着：用 `docker ps -a` 查
 
 如果和上面不一致，**以仓库为准**，并在回复里告诉用户“状态已变化”。
@@ -77,13 +77,13 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
                                               ↓
                                       GitLab main + master
                                               ↓
-                                  比赛页面“提交GitLab仓库”（12/23）
+                                  比赛页面“提交GitLab仓库”（12/24）
 ```
 
 - **GitHub 是日常工作仓库**：分支 → commit → push origin → PR → Squash merge。
 - **GitLab 是官方提交仓库**：只做镜像，不在上面日常开发；只支持 HTTPS。
-- **比赛平台** `os.educg.net`：12/23 点“提交GitLab仓库”，把 master 归档。
-- README 顶部要放演示视频链接（12/23 前）。
+- **比赛平台** `os.educg.net`：12/24 点“提交GitLab仓库”，把 master 归档。
+- README 顶部要放演示视频链接（12/24 前）。
 
 ---
 
@@ -93,9 +93,9 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 让 **GDB / strace** 能调试进程；参加操作系统设计赛，
 提交到比赛平台的 **GitLab** 仓库。
 
-- 比赛硬截止：**12/20 全部构建完成；12/23 全部提交完成**。
+- 比赛硬截止：**12/20 全部构建完成；12/24 全部提交完成（内部目标 12/23）**。
 - 评分：实现 50% + 文档 20% + Demo 20% + 创新 10%。
-- 当前日期：**2026-12-15**，距 12/20 还有 **5 天**。
+- 当前日期：**2026-12-15**，距 12/20 还有 **5 天**、距最终 12/24 还有 **9 天**。
 
 ---
 
@@ -103,25 +103,25 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 
 | 项 | 状态 |
 |---|---|
-| 本地 `main` | `902d46c7b`（PR #19），与 `origin/main` 同步 |
-| GitHub PR | #1–#19 已合并（含 P1-2 #8、P1-4 #14、GETREGSET #15、FPU #16、P1-3 #18、GDB+strace #19） |
-| GitLab `main`/`master` | 已在 `902d46c7b`（12/15 镜像） |
+| 本地 `main` | `b06a677dc`（PR #22），与 `origin/main` 同步 |
+| GitHub PR | #1–#22 已合并（含 P1-2 #8、P1-4 #14、GETREGSET #15、FPU #16、P1-3 #18、GDB+strace #19、README #20、非祖先用例 #21、M6/文档 #22） |
+| GitLab `main`/`master` | 已在 `b06a677dc`（12/15 镜像） |
 | **P1-1 ATTACH** | ✅ #6（`attach_basic` 7/7） |
 | **P1-2 DETACH** | ✅ #8（`detach_basic` 35/35） |
 | **P1-3 状态机不变量** | ✅ #18 |
-| **P1-4 负向测试** | ✅ #14（`negative` 16/16）；12/15 新增非祖先用例（`feat/p1-nonancestor-negative`，待合） |
+| **P1-4 负向测试** | ✅ #14（`negative` 16/16）、#21（`nonancestor` 7/7） |
 | **P1-5 SEIZE** | ⬜ stretch |
 | **P1-6 FPU 保存** | ✅ 随 FPU #16 合入（P1 接手） |
 | **P2 GETREGSET/FPU** | ✅ #15、#16（P1 接手完成，`getregset_basic` 25/25、`getregset_fpu` 27/27） |
 | **P3 GDB/strace** | ✅ strace 已随 #19 合入；GDB 已调研并实测，见下一行 |
 | **M4 GDB** | ✅ `#19`：guest 里 GDB 17.2 的 attach/断点/单步/detach、交互式 `gdb -q -p`、`run` 都通过；录屏待做 |
 | **M6 kselftest** | 🟡 部分通过：kselftest 6.18 构建不含 `ptrace_syscall_32/64`（需 32 位支持），原因见设计 §6.2 |
-| 工作区 | 主工作区 `main` 干净；`docs/gdb-notes`（文档）、`feat/p1-nonancestor-negative`（非祖先用例）待合；个人文件走本地 exclude |
+| 工作区 | 主工作区 `main` 干净；没有 worktree；个人文件走本地 exclude |
 | 容器 | `amazing_shockley`（`docker ps -a` 确认） |
 
-> **重要**：12/15，距 12/20 只剩 5 天。P1-2/P1-4、GETREGSET、FPU、P1-3（#18）、
-> GDB 端到端 + strace（#19）都合了；M6 记为部分通过（原因见设计 §6.2）。
-> 文档更新（`docs/gdb-notes`）和非祖先用例（`feat/p1-nonancestor-negative`）还没合。
+> **重要**：12/15 晚：最终截止 12/24（内部目标 12/23）；12/18 功能冻结、12/19 内核冻结、
+> 12/20 全部代码冻结。#1–#22 已合；M6 记为部分通过（原因见设计 §6.2）。
+> 最新计划/可选项目/创新点见 §10、§14。
 
 ---
 
@@ -336,12 +336,12 @@ cd /test/process/ptrace
 - GitLab：`https://gitlab.eduxiji.net/T2026193599912773/project3331747-420670.git`（官方提交）
   - 只支持 HTTPS；`main` 和 `master` 都要推；
   - 平台按 **master** 归档；
-  - 12/23 在比赛页面点 **“提交GitLab仓库”**。
+  - 12/24 在比赛页面点 **“提交GitLab仓库”**。
 - 本地 `pre-push` 钩子只拦 **GitHub 的 main**；GitLab 放行。
 - 比赛平台：`https://os.educg.net`；项目名 `asterinasptrace-hfut`；
   队伍 `CAS大法好队`，队伍 ID `T2026193599912773`。
 - 提交清单：`docs/competition/SUBMISSION.md`；
-  README 顶部已有“比赛作品”区块（视频链接 12/23 前补）。
+  README 顶部已有“比赛作品”区块（视频链接 12/24 前补）。
 - 设计文档要求：思路、模块设计、创新、测试+对比、性能、复现。
 - 演示视频：5 分钟，上传后把链接写进 README。
 
@@ -418,36 +418,39 @@ git branch -d feat/p1-detach
 | M6 kselftest | 12/17 | ⬜ |
 | M7 证据齐 | 12/18 | ⬜ |
 | M8 构建完成 | 12/20 | ⬜ |
-| M9 提交完成 | 12/23 | ⬜ |
+| M9 提交完成 | 12/24 | ⬜ |
 
 ---
 
-## 10. 进度抢救建议（新对话先和用户确认）
+## 10. 最新计划与决策（2026-12-15 晚，新对话先看这里）
 
-12/15，距 12/20 只剩 5 天。建议顺序：
+- 最终截止：**12/24**；**内部目标 12/23**；12/20 仍作为“全部构建/回归/彩排”的安全线。
+- 冻结：**12/18 功能冻结**（不再加新功能）；**12/19 内核冻结**；**12/20 全部代码冻结**。
+- 必做（按优先级）：
+  1. 设计文档 §3/§4.4/§5/§6.3/§7/§8；
+  2. 性能 3 指标 + 与 Linux 的差分矩阵；
+  3. M5 的 `strace -p openat` 证据；
+  4. 全量 `AUTO_TEST=regression` 的 fs/exfat 问题（修或写原因）；
+  5. P3 文档分支合并、`commit-history.txt` 导出、`PROJECT_JOURNAL.md` 状态；
+  6. 5 分钟 demo 视频、README 视频/队伍信息；
+  7. 最终 GitLab mirror / 平台提交。
+- 可选（按推荐）：`tools/ptrace-rs` A-lite + trybuild 编译失败负例；GETSIGMASK/SETSIGMASK；非主线程 tracer 测试；有余力 GET_SYSCALL_INFO。
+- 不做（写进局限/未来工作）：SEIZE/INTERRUPT、clone 家族事件、硬件观察点、scope=3 主动测试。
+- 质量底线：不为通过改测试/blocklist；每个结论有证据；不捏造完成度。
+- 给评委的“不同”：`README.md` 的“创新点与我们的不同”、设计 §8。
+- 复现/演示：`docs/competition/DEMO_SCRIPT.md`、`docs/team/NOTES_GDB.md`、`docs/team/journal/p1.md`。
 
-1. **12/15**：文风 PR、P1-3（#18）、GDB 调研（已做）；
-2. **12/16**：GDB 端到端已合（#19）+ 录屏（M4）；strace `-p`（M5）；
-3. **12/17**：kselftest（M6，尽力）、证据（M7）、设计文档 §4.4/§4.5/§6；
-4. **12/18**：代码冻结；
-5. **12/19–12/20**：全量回归 + demo 彩排；
-6. **12/21–12/23**：录屏、README、GitLab 镜像、平台提交。
-
-**如果落后，砍单顺序**：
-1. 砍创新（只留 A-lite 用户态类型库）；
-2. 砍 strace（只保 GDB）；
-3. 砍 kselftest（文档写“部分通过+原因”）；
-4. **绝不砍**：ATTACH/DETACH、GETREGSET、回归、设计文档、视频。
+如果时间不够，先保：**核心回归 + 设计文档 + 视频**；创新可以降级为“设计 + 下一步”，但要写清楚。
 
 ---
 
 ## 11. 新对话第一小时做什么
 
-1. 读本文件 + `docs/team/NOTES_GETREGSET_FPU.md` + `docs/ptrace-design.md` 的 §4.2/§4.3；
+1. 读本文件（§2、§10）+ `docs/team/NOTES_GDB.md` + `docs/ptrace-design.md` 的 §4.3/§6.2；
 2. `git log/status`、`git worktree list` 校验；
-3. 看 PR #18/#19 的合并状态，M6 结论（设计 §6.2），以及待合的 `docs/gdb-notes`、`feat/p1-nonancestor-negative`；
+3. 看 #20/#21/#22 是否已合、M6 结论（设计 §6.2）、工作区是否干净；
 4. 15 分钟闭卷复盘（调用链 + 状态机 + 5 问表），不要 90 分钟；
-5. 下一件事：M7 证据（Demo 脚本/录屏、设计 §3/§4.4/§5/§7/§8）；M6 已记为部分通过。
+5. 下一件事：设计 §3/§4.4/§5；然后性能/差分；可选 A-lite。
 
 ---
 
@@ -456,14 +459,14 @@ git branch -d feat/p1-detach
 ```text
 你是我的星绽（Asterinas）ptrace 项目教练 + 架构师。
 先读 docs/team/HANDOFF.md（2026-12-15 的项目记忆），特别是 §0.1 环境拓扑、
-§0.2 发现命令、§2 当前状态、§7 构建环境、§8 提交链路。
+§0.2 发现命令、§2 当前状态、§7 构建环境、§8 提交链路、§10 最新计划、§14 决策/创新点。
 再跑 pwd / git remote -v / git log --oneline -8 / git status -sb / git worktree list / docker ps -a 校验，
 不要盲信文档；如果和 HANDOFF 不一致，以仓库为准并告诉我。
 
 项目：在星绽上实现 Linux 兼容的 ptrace，让 GDB/strace 能用；
-比赛 12/20 全部构建完成、12/23 提交完成。当前 12/15（以实际日期为准），距 12/20 约 5 天。
-当前：P1-1/2/3/4 已合（#18）；GETREGSET #15、FPU #16、GDB+strace #19 已合；
-M6 kselftest 部分通过（原因见设计 §6.2）。
+比赛 12/20 全部构建完成、12/24 提交完成（内部目标 12/23）。当前 12/15（以实际日期为准），距 12/20 约 5 天。
+当前：P1-1/2/3/4 已合（#18）；GETREGSET #15、FPU #16、GDB+strace #19、非祖先用例 #21、文档 #20/#22 已合；
+M6 kselftest 部分通过（原因见设计 §6.2）。最新计划/可选项目/创新点见 §10、§14。
 
 我的目标：学会独立设计模块，不是让你代写。
 工作方式：
@@ -479,9 +482,9 @@ M6 kselftest 部分通过（原因见设计 §6.2）。
    涉及权衡时给 2-3 个选项 + 推荐，不要只给一个答案。
 
 现在第一步：
-- 读 HANDOFF、docs/ptrace-design.md §4.3、docs/team/journal/p1.md；
-- 告诉我当前状态，以及按 12/20 截止今天最该做的 3 件事；
-- 下一步优先 GDB 端到端（M4）或者合 P1-3，别先开新功能。
+- 读 HANDOFF、docs/ptrace-design.md §4.3/§6.2、docs/team/journal/p1.md；
+- 告诉我当前状态，以及按 12/24 截止今天最该做的 3 件事；
+- 按 §10 的最新计划推进；下一件事优先设计 §3/§4.4/§5 + 性能/差分。
 ```
 
 ---
@@ -491,7 +494,8 @@ M6 kselftest 部分通过（原因见设计 §6.2）。
 | 文件 | 用途 |
 |---|---|
 | `docs/team/HANDOFF.md` | 本文件 |
-| `docs/ptrace-design.md` | 设计文档（§4.1–4.3 已填） |
+| `README.md` | 提交用说明 + “创新点与我们的不同” |
+| `docs/ptrace-design.md` | 设计文档（§4.1–4.6 有内容；§3/§4.4/§5–§8 待补） |
 | `docs/team/P1_GUIDE.md` | P1 教材（OS 基础、读代码路线） |
 | `docs/team/CODE_TOUR_02.md` | `ptrace/mod.rs` 逐段讲解 |
 | `docs/team/CODE_TOUR_02_SIMPLE.md` / `DEEP_DIVE.md` / `GLOSSARY.md` | 学习笔记 |
@@ -506,3 +510,17 @@ M6 kselftest 部分通过（原因见设计 §6.2）。
 | `docs/competition/SUBMISSION.md` | 提交清单/GitLab 流程 |
 | `docs/competition/DEMO_SCRIPT.md` | 5 分钟视频脚本 |
 | `PROJECT_JOURNAL.md` | 里程碑/已知问题 |
+
+---
+
+## 14. 12/15 晚决策：可选项目、创新点与“跟别人不一样”
+
+- **最终截止 12/24，内部 12/23**；12/18 功能冻结、12/19 内核冻结、12/20 全部代码冻结。
+- **可选项目（按推荐）**：A-lite `tools/ptrace-rs` + trybuild 编译失败负例；GETSIGMASK/SETSIGMASK；非主线程 tracer 测试；有余力 GET_SYSCALL_INFO。**不做**：SEIZE/INTERRUPT、clone 事件、硬件观察点、scope=3 主动测试。
+- **我们跟别人不同（给评委）**：
+  1. 用真实 GDB 17.2 / strace 7.1 在 guest 里验收，不用 QEMU gdbstub 代替；
+  2. 状态机不变量 I1–I5 + 负向测试（16/16 + 7/7）+ 17 个 ptrace 用例/142 条断言；
+  3. 类型状态化用户态调试库 A-lite（计划 12/17–12/18 落地）；Linux 差分 + 性能（计划 12/16–12/19 落地）；
+  4. 设计/实验/日志/复现都可查（设计 §3–§8、NOTES_GDB、journal）。
+- 更详细的对外说明在 `README.md` 的“创新点与我们的不同”。
+- 复现命令：容器里 `make kernel ENABLE_REGRESSION_TEST=true`、`make run_kernel ENABLE_REGRESSION_TEST=true`；guest 里见 `docs/competition/DEMO_SCRIPT.md` 和 `docs/team/NOTES_GDB.md`。
