@@ -7,7 +7,7 @@
 
 - carrier 用 initramfs：在 `test/initramfs/nix/initramfs.nix` 里加 nixpkgs 的 GDB，再 `cp` 进 `/bin`（和 P3 加 strace 的路子一样）。
 - 版本：固定的 nixpkgs 里是 **gdb-17.2**。
-- 12/15 实测已经通过：guest 里 `gdb --version`、attach、断点、`info registers`、`stepi`、`detach`。
+- 12/15 实测已经通过：guest 里 `gdb --version`、attach、断点、`info registers`、`stepi`、`detach`；交互式 `gdb -q -p` 和 `run` 路径也通过（12/15 15:2x）。
 - GDB 17.2 的 attach 用的是 **`PTRACE_ATTACH`**（`gdb/linux-nat.c:1077`），`PTRACE_SEIZE` 只在注释里（`:2030`）——P1-5 的 SEIZE 不是 GDB attach 的前置。
 - guest 里没有 gcc；demo 目标要预编译（`test/initramfs/nix/demo.c`，`-g -no-pie`）。
 - strace：cherry-pick 了 P3 的 `feat/p3-W1D2strace`；guest 里 `strace -V` 是 7.1，`strace -p` 能 attach 到 `/bin/demo` 打印 `clock_nanosleep` 后 detach。
@@ -54,6 +54,9 @@ rip            0x401131            0x401131 <bump+11>
 [Inferior 1 (process 22) detached]
 ```
 
+- 交互式 `gdb -q -p <PID>` 也通过（12/15 15:2x）：`break bump` / `continue` / `info registers` / `stepi` / `detach`。
+- GDB 的 `run` 路径（`file /bin/demo; break bump; run`）也通过：命中断点、`info registers`、`detach`。
+
 strace 也是同样的环境：
 
 ```sh
@@ -76,9 +79,9 @@ head -5 /tmp/strace.log
 - **ISO 体积**：无 gdb 101982 扇区 → 默认 gdb + demo 166134 → 再加 strace 166742（扇区 2KB）。
 - `make run_kernel AUTO_TEST=regression` 还是会在 exfat 的 `setup_prepare` 停住（老问题，与 GDB 无关）；guest 里手动跑。
 
-## 5. 工程经验（带依据）
+## 5. 工程经验
 
-1. **GDB 的数据目录不在二进制里**：只 `cp ${gdb}/bin/gdb` 时，guest 里第一次跑会报
+1. **GDB 的数据目录不在二进制里**：若只 `cp ${gdb}/bin/gdb` ，guest 里第一次跑会报
    `Python Exception ... gdb._execute_unwinders function is missing`（依据：12/15 guest 实测）。
    原因：`share/gdb`、python 模块在 `${gdb}` 这个 store path 上，而 `writeClosure` 的闭包循环
    会跳过 `all_pkgs` 里的包；补 `cp -r ${gdb} $out/nix/store/` 后不再报。
@@ -90,7 +93,7 @@ head -5 /tmp/strace.log
 
 ## 6. 还没做
 
-- 交互式 `gdb -q -p <PID>` 跑一遍、录屏（batch 已经通过）；
-- GDB 的 `run` 路径（PTRACE_TRACEME/exec）没测；demo 用的是 attach；
+- 交互式 `gdb -q -p <PID>` 已经通过（12/15 15:2x），但还没录屏；
+- GDB 的 `run` 路径（PTRACE_TRACEME/exec）已经通过；
 - strace 已经合进来（`strace -V` 和一次 `strace -p` 通过）；更细的 strace 功能是 M5；
 - kselftest 是 M6。
