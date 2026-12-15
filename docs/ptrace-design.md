@@ -288,8 +288,8 @@ ENABLE_REGRESSION_TEST=true`，guest `/test/process`）。
 用“带标签的盒子”读写 tracee 的寄存器：`addr` 是标签（regset id），
 `data` 指向一个 `struct iovec`（`iov_base` 是缓冲区，`iov_len` 是长度）。
 
-当前仓库实现：x86-64 + `NT_PRSTATUS`（通用寄存器，216 字节）。
-FPU 盒子（`NT_FPREGSET` / `NT_X86_XSTATE`）在 `feat/p2-fpu` 分支，尚未合入。
+当前仓库实现（`feat/fpu` 分支）：x86-64 的 `NT_PRSTATUS`（通用寄存器，216 字节）
+和两个 FPU 盒子 `NT_FPREGSET` / `NT_X86_XSTATE`。
 
 #### Linux ABI：iov_len 的真实规则（WSL2 6.6.87.2 实测）
 
@@ -375,6 +375,55 @@ ptrace(GETREGSET/SETREGSET, tid, addr=regset, data=&iov)
 - 用户指针不可信：`read_val`/`write_bytes` 失败即返回 `EFAULT`，不影响内核状态。
 - 写入是“逐字段显式序列化”，不用 `unsafe`、也不用 `transmute`。
 
+#### FPU 盒子：NT_FPREGSET / NT_X86_XSTATE（P2-3）
+
+**实测（WSL2 6.6.87.2）**
+
+| iov_len | NT_FPREGSET（GET） | NT_X86_XSTATE（GET） |
+|---|---|---|
+| 0 | 成功，len=0 | 成功，len=0 |
+| 8 / 104 | 成功，按长度 | 成功，按长度 |
+| 100 | **EINVAL** | **EINVAL** |
+| 512 | 成功，len=512 | 成功，len=512 |
+| 832 / 1024 | 成功，len=512（截断） | 成功，按长度 |
+| 2688 | 成功，len=512（截断） | 成功，len=2688 |
+| 4096 / 8192 | 成功，len=512（截断） | 成功，len=2688（截断） |
+
+- 规则与 `NT_PRSTATUS` 相同：8 的倍数、0 成功、超长截断、短读按长度；
+- `NT_FPREGSET` 固定上限 **512**；`NT_X86_XSTATE` 大小**由 CPU 决定**（本机 2688）；
+- 实验代码与结果：`docs/team/experiments/regset_fpu.c` / `.md`。
+
+**状态层（P1 的地盘）**
+
+- `TraceeState` 新增 `fpu_context: Option<FpuContext>`；
+- `do_ptrace_stop` 保存：`state.fpu_context = Some(supp.fpu().get())`
+  （`CpuSync::get()` 会先把 CPU 上的最新值写回，再克隆）；
+- 继续时恢复：`supp.fpu().set(state.fpu_context.take().unwrap())`；
+- 被 SIGKILL 打断的分支：和 `user_context` 等一起 `state.fpu_context = None`；
+- **detach 时不要清**：detach 只把 `is_stopped` 置 false 并唤醒；tracee 醒来后会走
+  `do_ptrace_stop` 的收尾，那里会 `take()` 这份快照来恢复 FPU；提前清会
+  在 `unwrap` 处 panic。
+- 读取接口：`PosixThread::ptrace_get_fpu_bytes` / `ptrace_set_fpu_bytes`
+  → `TraceeStatus::get_fpu_bytes` / `set_fpu_bytes`（都在锁内检查 stopped，
+  没停返回 `ESRCH`）；`set_fpu_bytes` 先检查长度，超长返回 `EINVAL`，避免切片 panic。
+
+**syscall 层**
+
+- GET/SETREGSET 都按 `addr` 分支：`NT_PRSTATUS` / `NT_FPREGSET | NT_X86_XSTATE` / 其它 `EINVAL`；
+- GET：`available_len` 对 FPREGSET 取 `min(fpu.len(), 512)`，XSTATE 取 `fpu.len()`；
+  `effective_len = min(iov_len, available_len)` 并写回 `iov_len`；
+- SET：读入 `effective_len` 字节后调 `set_fpu_bytes`，同样写回 `iov_len`；
+- 错误码沿用上面的表（EINVAL / EFAULT / ESRCH）。
+
+**测试**：`getregset_fpu.c`——FPREGSET=512、大缓冲截断、XSTATE 实测大小、短读、
+未对齐 EINVAL、0 成功、SET 往返、非 tracee ESRCH。
+
+**局限**
+
+- XSTATE 的内容布局由 CPU 决定；SET 目前不做 `xstate_bv` 合法性校验
+  （Linux 对非法状态可能返回 `EIO`）；
+- FPREGSET 就是 XSAVE 区的前 512 字节（FXSAVE 兼容区）。
+
 #### 学习路线（怎么读这段代码）
 
 1. 先读本节的调用链 9 步，对照 `syscall/ptrace.rs` 的两个分支；
@@ -384,7 +433,7 @@ ptrace(GETREGSET/SETREGSET, tid, addr=regset, data=&iov)
 
 #### 局限
 
-- 只实现 x86-64 的 `NT_PRSTATUS`；XSTATE/FPREGSET 在 `feat/p2-fpu` 分支。
+- 只实现 x86-64；`NT_PRSTATUS` 与两个 FPU 盒子，其它 regset 返回 `EINVAL`。
 - iovec 的两个字段用两次 `read_val` 读取（而不是一次读 struct），
   是因为用户空间结构体对齐未知；行为等价。
 - SETREGSET 的“值合法性”校验依赖 arch 层，和 Linux 的细节可能还有差异。

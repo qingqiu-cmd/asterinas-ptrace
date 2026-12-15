@@ -106,9 +106,9 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 | GitLab `main`/`master` | 已在 `2e8c546ca`（12/08 镜像，两分支同一 commit） |
 | **P1-1 ATTACH** | ✅ 完成（PR #6，`attach_basic` 7/7） |
 | **P1-2 DETACH** | ✅ 完成并合并（PR #8；12/08 复跑 `detach_basic` 35/35，`attach_basic` 7/7） |
-| **P2 GETREGSET** | 🟡 **P1 接手**：`feat/getregset`（基于 P2 的 `feat/p2-getregset`，容器验证 `getregset_basic` 25/25，待合）；`feat/p2-fpu` 未合 |
+| **P2 GETREGSET** | 🟡 **P1 接手**：`feat/getregset`（25/25）与 `feat/fpu`（27/27）两个分支，均已容器验证、待合 |
 | **P3 GDB/strace** | 🟡 分支已推（`docs/p3-*`、`feat/p3-W1D2strace` 仅把 strace 加进 initramfs），**未合** |
-| 工作区 | P1 接手 GETREGSET 的改动在 `feat/getregset` 分支（未推送）；个人文件走本地 exclude |
+| 工作区 | `feat/getregset` 已推；`feat/fpu` 本地分支（未推）；个人文件走本地 exclude |
 | 容器 | `amazing_shockley` 已停止（12/07 22:00 查）；需要时 `docker start -ai amazing_shockley` |
 
 > **重要**：11/29 之后项目停了一周多，P1-2 直到 12/07 才开工、12/08 才合入（PR #8）。
@@ -120,7 +120,7 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 
 | 角色 | 谁 | 任务 | 现状 |
 |---|---|---|---|
-| P1 内核主干 | `qingqiu-cmd`（用户本人） | ATTACH/DETACH/状态机/SEIZE/kselftest | P1-1 ✅；P1-2 ✅（#8）；P1-4 ✅（#14）；12/15 接手 P2-1/P2-2（GETREGSET） |
+| P1 内核主干 | `qingqiu-cmd`（用户本人） | ATTACH/DETACH/状态机/SEIZE/kselftest | P1-1 ✅；P1-2 ✅（#8）；P1-4 ✅（#14）；12/15 接手 P2-1/2/3（GETREGSET+FPU） |
 | P2 寄存器翻译 | 待确认 | GETREGSET/SETREGSET/FPU | 仓库无提交 |
 | P3 工具与证据 | 待确认 | 测试/工具/Demo/文档 | 仓库无提交 |
 
