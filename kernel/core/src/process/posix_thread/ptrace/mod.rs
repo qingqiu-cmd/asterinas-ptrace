@@ -344,7 +344,19 @@ impl PosixThread {
 
         let tracee = tracee_thread.as_posix_thread().unwrap();
         tracee.set_tracer(Arc::downgrade(tracer_thread))?;
-        tracees.insert(tracee.tid(), tracee_thread);
+        let tracee_tid = tracee.tid();
+        tracees.insert(tracee_tid, tracee_thread);
+
+        // Invariant: the tracee map and the tracee's tracer pointer agree.
+        debug_assert!(tracees.contains_key(&tracee_tid));
+        debug_assert!(
+            tracees
+                .get(&tracee_tid)
+                .and_then(|thread| thread.as_posix_thread())
+                .is_some_and(|tracee| tracee
+                    .tracer()
+                    .is_some_and(|tracer| Arc::ptr_eq(&tracer, tracer_thread)))
+        );
 
         Ok(())
     }
@@ -398,6 +410,8 @@ impl PosixThread {
         // Remove the tracee only after the detach has succeeded, so that a
         // failed detach (e.g. the tracee is running) keeps the relation intact.
         tracees.remove(&tid);
+
+        debug_assert!(!tracees.contains_key(&tid));
 
         Ok(())
     }
@@ -457,6 +471,10 @@ impl TraceeStatus {
             return_errno_with_message!(Errno::EPERM, "the thread is already being traced");
         }
         state.tracer = tracer;
+        debug_assert!(
+            state.tracer().is_some(),
+            "the tracee must point back to a live tracer"
+        );
 
         Ok(())
     }
@@ -485,6 +503,7 @@ impl TraceeStatus {
         self.check_ptrace_stopped(&state)?;
 
         self.detach_locked(&mut state, detach_callback);
+        self.debug_assert_running_invariants(&state);
 
         Ok(())
     }
@@ -621,6 +640,7 @@ impl TraceeStatus {
             state.fpu_context = Some(supp.fpu().get());
         }
         self.is_stopped.store(true, Ordering::Relaxed);
+        self.debug_assert_invariants(&state);
         drop(state);
 
         let tracer = tracer.as_posix_thread().unwrap();
@@ -653,6 +673,7 @@ impl TraceeStatus {
             }
             state.is_tracing_syscall = false;
             self.is_stopped.store(false, Ordering::Relaxed);
+            self.debug_assert_running_invariants(&state);
             return PtraceStopResult::Interrupted;
         };
 
@@ -697,8 +718,71 @@ impl TraceeStatus {
         self.is_stopped.load(Ordering::Relaxed)
     }
 
-    fn check_ptrace_stopped(&self, _state_guard: &MutexGuard<'_, TraceeState>) -> Result<()> {
+    /// Checks the invariants that must hold while this thread is paused in a
+    /// ptrace-stop.
+    ///
+    /// The caller must hold the state lock.  These are deliberately
+    /// `debug_assert!`: they guard our own state machine (not user input), so
+    /// they should cost nothing in release builds but catch a broken
+    /// transition as soon as it happens.
+    fn debug_assert_invariants(&self, state: &TraceeState) {
+        if !self.is_ptrace_stopped() {
+            return;
+        }
+
+        debug_assert!(
+            state.tracer().is_some(),
+            "a ptrace-stopped thread must have a tracer"
+        );
+        debug_assert!(
+            state.signal.get().is_some(),
+            "a ptrace-stopped thread must have recorded a signal"
+        );
+
+        #[cfg(target_arch = "x86_64")]
+        {
+            debug_assert!(
+                state.user_context.is_some(),
+                "a ptrace-stopped thread must have a user context snapshot"
+            );
+            debug_assert!(
+                state.fs_base.is_some(),
+                "a ptrace-stopped thread must have a user FS base snapshot"
+            );
+            debug_assert!(
+                state.gs_base.is_some(),
+                "a ptrace-stopped thread must have a user GS base snapshot"
+            );
+            debug_assert!(
+                state.fpu_context.is_some(),
+                "a ptrace-stopped thread must have an FPU context snapshot"
+            );
+        }
+    }
+
+    /// Checks the invariants that must hold while this thread is running.
+    ///
+    /// The caller must hold the state lock.  A running thread may still have a
+    /// tracer (the relation stays while the tracee runs), but it must not keep
+    /// an undelivered stop signal: `resume` and `PTRACE_DETACH` either clear
+    /// that signal or replace it with an injected one.
+    fn debug_assert_running_invariants(&self, state: &TraceeState) {
         if self.is_ptrace_stopped() {
+            return;
+        }
+
+        debug_assert!(
+            !matches!(
+                &state.signal,
+                StopDeliverySignal::Pending(..) | StopDeliverySignal::Consumed(..)
+            ),
+            "a running thread must not keep an undelivered stop signal"
+        );
+    }
+
+    fn check_ptrace_stopped(&self, state_guard: &MutexGuard<'_, TraceeState>) -> Result<()> {
+        if self.is_ptrace_stopped() {
+            self.debug_assert_invariants(state_guard);
             Ok(())
         } else {
             return_errno_with_message!(Errno::ESRCH, "the thread is not ptrace-stopped");
@@ -708,6 +792,7 @@ impl TraceeStatus {
     fn wait(&self, options: WaitOptions) -> Option<PtraceWaitStatus> {
         // Hold the lock first to avoid race conditions.
         let mut state = self.state.lock();
+        self.debug_assert_invariants(&state);
 
         // Avoid the race with `detach_tracer` or `resume` in between.
         if !self.is_ptrace_stopped() {
@@ -742,6 +827,7 @@ impl TraceeStatus {
         state.is_tracing_syscall = matches!(request, PtraceContRequest::Syscall(_));
 
         self.is_stopped.store(false, Ordering::Relaxed);
+        self.debug_assert_running_invariants(&state);
 
         Ok(())
     }

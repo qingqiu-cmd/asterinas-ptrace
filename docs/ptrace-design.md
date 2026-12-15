@@ -487,6 +487,65 @@ ptrace(ATTACH, tid)
 
 ---
 
+### 4.6 状态机不变量（P1-3）
+
+> 目的：把“状态机不能出现的组合”写成 `debug_assert`。一旦有人改坏了某条迁移，
+> debug 构建会在原地报错，而不是等 `wait` 返回奇怪的 errno 再回头查。
+
+#### 不变量
+
+| # | 不变量 | 靠什么保证 | 检查点 |
+|---|---|---|---|
+| I1 | `is_stopped` 为真时，`state.tracer` 必须还在 | 只有看到 tracer 的线程才会停；detach 在关灯前断关系 | `do_ptrace_stop` 关灯后、`wait`、`check_ptrace_stopped`、`detach_locked` 入口 |
+| I2 | `is_stopped` 为真时，账本（`state.signal`）不能是 `Empty` | stop 先 `stop()` 再关灯；resume/detach 在关灯前处理账本 | 同上 |
+| I3 | x86 上 `is_stopped` 为真时，`user_context` / `fs_base` / `gs_base` / `fpu_context` 必须都有快照 | `do_ptrace_stop` 先拍快照再关灯，收尾才 `take()` | 同上 |
+| I4 | `tracer.tracees` 里有 tid ⇔ `tracee.state.tracer` 指向这个 tracer | `attach_to` 同时插表和 `set_tracer`；detach 同时断两边 | `attach_to` 插表后（摘表一侧不再断言，见下） |
+| I5 | `is_stopped` 为假时，账本不能停在 `Pending/Consumed`（只能是 `Empty` 或 `Injected`） | resume / `PTRACE_DETACH` 会 clear 或 inject；SIGKILL 打断会 clear | `resume` 关灯后、`detach_tracer_stopped_with`、`do_ptrace_stop` 的 Interrupted 分支 |
+
+#### 为什么只断言这些瞬间
+
+- **I1–I3 只在“停着”时断言**：`resume` / DETACH 会先把灯关掉，tracee 醒来后才在
+  `do_ptrace_stop` 收尾里 `take()` 走快照。中间那一小段“没停但快照还在”是正常的，
+  断言“没停必须没有快照”会误报。
+- **I5 不要求“没停就必须是 Empty”**：带信号继续/分离时账本是 `Injected`，
+  要等 tracee 醒来才被取走。所以允许 `Empty` 或 `Injected`，拒绝 `Pending/Consumed`。
+
+#### 检查点（代码位置）
+
+- `TraceeStatus::debug_assert_invariants`（`ptrace/mod.rs`）：I1–I3；调用在
+  `do_ptrace_stop` 关灯后、`wait` 入口、`check_ptrace_stopped`（所有读现场的入口都经过它）、
+  `detach_locked` 入口。
+- `TraceeStatus::debug_assert_running_invariants`：I5；调用在 `resume` 关灯后、
+  `detach_tracer_stopped_with`、`do_ptrace_stop` 的 SIGKILL 打断分支。
+- I4：`attach_to` 插表后断言 tracee 的 tracer 就是当前 tracer。
+  **摘表一侧不做断言**：detach 释放 state 锁之后、摘表完成之前，
+  别的 tracer 可能已经把同一个 tracee 重新 attach 上，这时“tracee 的 tracer 为空”
+  会误报；改为只在“两端都持锁”的 attach 路径断言。
+  （实现注意：`tracees.insert(tracee_tid, tracee_thread)` 之后不能再用原来的
+  `tracee` 引用，断言里要从 map 里按 tid 取一次 tracee；否则编译器报 E0505。）
+- `set_tracer` 成功后断言 Weak 还能升级（防止把已经退出的 tracer 写进去）。
+
+#### 为什么是 `debug_assert!`
+
+这些是“我们自己的不变量”，不是用户输入。release 构建不该为它们付开销；
+debug 构建（容器里的 `make kernel` 默认）会在第一次违反时就 panic，方便定位。
+用户输入的错误仍然通过 `Errno::ESRCH / EPERM / EINVAL` 返回，不走断言。
+
+#### 验证（12/15，容器）
+
+```
+test_negative         summary: 16 tests passed, 0 tests failed
+test_attach_basic     summary:  7 tests passed, 0 tests failed
+test_detach_basic     summary: 35 tests passed, 0 tests failed
+test_getregset_basic  summary: 25 tests passed, 0 tests failed
+test_getregset_fpu    summary: 27 tests passed, 0 tests failed
+```
+
+#### 已知缺口
+
+- 目前没有。`fpu_context` 的断言已随 FPU（#16）合入，I3 现在也要求它有快照；
+  detach 时不要提前清（tracee 醒来要靠它恢复），约定见 §4.3 的 FPU 小节。
+
 ## 5. Rust / OSTD 安全论证
 
 > TODO(P1, 12/15)。
