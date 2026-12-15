@@ -113,13 +113,13 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 | **P1-5 SEIZE** | ⬜ stretch |
 | **P1-6 FPU 保存** | ✅ 随 FPU #16 合入（P1 接手） |
 | **P2 GETREGSET/FPU** | ✅ #15、#16（P1 接手完成，`getregset_basic` 25/25、`getregset_fpu` 27/27） |
-| **P3 GDB/strace** | 🟡 strace 分支（`feat/p3-W1D2strace`）未合；GDB 已调研并实测，见下一行 |
+| **P3 GDB/strace** | 🟡 strace 已 cherry-pick 进 `research/gdb-in-guest`（待合）；GDB 已调研并实测，见下一行 |
 | **M4 GDB** | 🟡 guest 里 GDB 17.2 的 attach/断点/单步/detach 已通过（`research/gdb-in-guest`，待合） |
 | 工作区 | 主工作区 `main` 干净；个人文件走本地 exclude；另有 P1-3 的 worktree |
 | 容器 | `amazing_shockley`（`docker ps -a` 确认） |
 
 > **重要**：12/15，距 12/20 只剩 5 天。P1-2/P1-4、GETREGSET、FPU、P1-3（#18）都合了；
-> GDB 的端到端实测已在 `research/gdb-in-guest` 上跑通，待合；P3 的 strace 分支还没合。
+> GDB 端到端 + strace 已并进 `research/gdb-in-guest`，待合。
 
 ---
 
@@ -425,7 +425,7 @@ git branch -d feat/p1-detach
 12/15，距 12/20 只剩 5 天。建议顺序：
 
 1. **12/15**：文风 PR、P1-3（#18）、GDB 调研（已做）；
-2. **12/16**：GDB 端到端 PR + 录屏（M4）；strace `-p`（M5）；
+2. **12/16**：GDB 端到端 PR（含 strace）+ 录屏（M4）；strace `-p`（M5）；
 3. **12/17**：kselftest（M6，尽力）、证据（M7）、设计文档 §4.4/§4.5/§6；
 4. **12/18**：代码冻结；
 5. **12/19–12/20**：全量回归 + demo 彩排；
