@@ -113,12 +113,13 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 | **P1-5 SEIZE** | ⬜ stretch |
 | **P1-6 FPU 保存** | ✅ 随 FPU #16 合入（P1 接手） |
 | **P2 GETREGSET/FPU** | ✅ #15、#16（P1 接手完成，`getregset_basic` 25/25、`getregset_fpu` 27/27） |
-| **P3 GDB/strace** | 🟡 分支未合；GDB 还没进 guest，M4 没证据 |
+| **P3 GDB/strace** | 🟡 strace 分支（`feat/p3-W1D2strace`）未合；GDB 已调研并实测，见下一行 |
+| **M4 GDB** | 🟡 guest 里 GDB 17.2 的 attach/断点/单步/detach 已通过（`research/gdb-in-guest`，待合） |
 | 工作区 | 主工作区 `main` 干净；个人文件走本地 exclude；另有 P1-3 的 worktree |
 | 容器 | `amazing_shockley`（`docker ps -a` 确认） |
 
-> **重要**：12/15，距 12/20 只剩 5 天。P1-2/P1-4、GETREGSET、FPU 都合了；
-> 没合的是 P1-3（`feat/p1-invariants`），以及 P3 的几支。M4（GDB 端到端）还没有证据。
+> **重要**：12/15，距 12/20 只剩 5 天。P1-2/P1-4、GETREGSET、FPU、P1-3（#18）都合了；
+> GDB 的端到端实测已在 `research/gdb-in-guest` 上跑通，待合；P3 的 strace 分支还没合。
 
 ---
 
@@ -423,8 +424,8 @@ git branch -d feat/p1-detach
 
 12/15，距 12/20 只剩 5 天。建议顺序：
 
-1. **12/15**：文风 PR + 合 `feat/p1-invariants`；
-2. **12/16**：GDB 端到端（M4，先解决 GDB 怎么进 guest）；strace `-p`（M5）；
+1. **12/15**：文风 PR、P1-3（#18）、GDB 调研（已做）；
+2. **12/16**：GDB 端到端 PR + 录屏（M4）；strace `-p`（M5）；
 3. **12/17**：kselftest（M6，尽力）、证据（M7）、设计文档 §4.4/§4.5/§6；
 4. **12/18**：代码冻结；
 5. **12/19–12/20**：全量回归 + demo 彩排；
@@ -459,8 +460,8 @@ git branch -d feat/p1-detach
 
 项目：在星绽上实现 Linux 兼容的 ptrace，让 GDB/strace 能用；
 比赛 12/20 全部构建完成、12/23 提交完成。当前 12/15（以实际日期为准），距 12/20 约 5 天。
-当前：P1-1/2/4 已合；GETREGSET #15、FPU #16 已合；P1-3 在 feat/p1-invariants 待合；
-GDB 端到端（M4）还没有证据。
+当前：P1-1/2/4 已合；GETREGSET #15、FPU #16 已合；P1-3 #18 已合；
+GDB 已调研并实测（research/gdb-in-guest 待合）。
 
 我的目标：学会独立设计模块，不是让你代写。
 工作方式：
@@ -494,6 +495,7 @@ GDB 端到端（M4）还没有证据。
 | `docs/team/CODE_TOUR_02_SIMPLE.md` / `DEEP_DIVE.md` / `GLOSSARY.md` | 学习笔记 |
 | `docs/team/journal/p1.md` | P1 日志（P1-1/2/4） |
 | `docs/team/NOTES_GETREGSET_FPU.md` | 12/15 接手 GETREGSET/FPU 的汇总 |
+| `docs/team/NOTES_GDB.md` | 12/15 GDB 进 guest 的调研/实测记录 |
 | `docs/team/experiments/` | iov_len、FPU、attach 的实测 |
 | `docs/team/retro/P1-1.md` | 闭卷复盘工作表 |
 | `docs/team/interfaces.md` | 接口契约/文件所有权 |
