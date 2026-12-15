@@ -20,11 +20,13 @@
  * relation behind, which the follow-up DETACH / GETREGS checks verify.
  *
  * Known gaps (tracked in docs/ptrace-design.md §4.5):
- *  - "attach by a non-ancestor process" needs a tracer without CAP_SYS_PTRACE.
- *    These tests run as root, so the capability gate lets the attach through;
- *    testing it needs a privilege drop (id 1000) that is not wired up yet.
  *  - "tracer is not the main thread" (EOPNOTSUPP) needs pthreads; this test
  *    directory does not link pthreads yet.
+ *
+ * The "attach by a non-ancestor process" case is covered by
+ * `nonancestor_attach_eperm` below: both the target and the tracer drop to
+ * uid/gid 1000, so the capability gate allows the access and Yama scope 1 has
+ * to reject it.
  */
 FN_TEST(negative)
 {
@@ -93,6 +95,61 @@ FN_TEST(negative)
 	TEST_SUCC(ptrace(PTRACE_DETACH, pid, 0, 0));
 	TEST_SUCC(kill(pid, SIGKILL));
 	TEST_RES(waitpid(pid, &status, 0), _ret == pid && WIFSIGNALED(status) &&
+						   WTERMSIG(status) == SIGKILL);
+}
+END_TEST()
+
+FN_TEST(nonancestor_attach_eperm)
+{
+	// This case needs Yama's Relational scope (default) and root (to switch
+	// the two children to uid/gid 1000).
+	SKIP_TEST_IF(read_yama_scope() != 1);
+	SKIP_TEST_IF(geteuid() != 0);
+
+	int pipefd[2];
+	TEST_SUCC(pipe(pipefd));
+
+	pid_t target = TEST_SUCC(fork());
+	if (target == 0) {
+		close(pipefd[0]);
+		if (setresgid(1000, 1000, 1000) != 0 ||
+		    setresuid(1000, 1000, 1000) != 0)
+			_exit(2);
+		char c = 0;
+		if (write(pipefd[1], &c, 1) != 1) {
+			_exit(3);
+		}
+		close(pipefd[1]);
+		for (;;) {
+			pause();
+		}
+	}
+
+	close(pipefd[1]);
+	char c;
+	TEST_RES(read(pipefd[0], &c, 1), _ret == 1);
+	close(pipefd[0]);
+
+	// The tracer is a sibling of the target: not an ancestor, and it has the
+	// same uid/gid as the target but no CAP_SYS_PTRACE.
+	pid_t tracer = TEST_SUCC(fork());
+	if (tracer == 0) {
+		if (setresgid(1000, 1000, 1000) != 0 ||
+		    setresuid(1000, 1000, 1000) != 0)
+			_exit(2);
+
+		errno = 0;
+		long ret = ptrace(PTRACE_ATTACH, target, 0, 0);
+		int attach_errno = errno;
+		_exit(ret == -1 && attach_errno == EPERM ? 0 : 1);
+	}
+
+	int status = 0;
+	TEST_RES(waitpid(tracer, &status, 0),
+		 _ret == tracer && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+
+	TEST_SUCC(kill(target, SIGKILL));
+	TEST_RES(waitpid(target, &status, 0), _ret == target && WIFSIGNALED(status) &&
 						   WTERMSIG(status) == SIGKILL);
 }
 END_TEST()
