@@ -60,8 +60,8 @@ docker ps -a --filter ancestor=asterinas/dev:0.19.0-20261012
 
 - `pwd` = `/home/oscamp/asterinas`
 - `origin` = GitHub（SSH）；`gitlab` = 比赛 GitLab（HTTPS）；`upstream` = Asterinas
-- HEAD = `d11e8b402`
-- 只有 `docs/team/retro/` 未跟踪
+- HEAD = `2e8c546ca`（P1-2 合并后）
+- 工作区干净（`retro/`、`sandbox/p1-detach.*` 走本地 exclude）
 - 没有运行中的 dev 容器
 
 如果和上面不一致，**以仓库为准**，并在回复里告诉用户“状态已变化”。
@@ -97,22 +97,22 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 
 ---
 
-## 2. 当前状态（截至 2026-12-07）
+## 2. 当前状态（截至 2026-12-08）
 
 | 项 | 状态 |
 |---|---|
-| 本地 `main` | `d11e8b402`，与 `origin/main` 同步 |
-| GitHub PR | #1–#7 已合并（工作流、基线、P1-1、学习文档） |
-| GitLab `main`/`master` | 已在 `d11e8b402`（用户已镜像） |
+| 本地 `main` | `2e8c546ca`（PR #8 squash），与 `origin/main` 同步 |
+| GitHub PR | #1–#8 已合并（工作流、基线、P1-1、学习文档、P1-2） |
+| GitLab `main`/`master` | 已在 `2e8c546ca`（12/08 镜像，两分支同一 commit） |
 | **P1-1 ATTACH** | ✅ 完成（PR #6，`attach_basic` 7/7） |
-| **P1-2 DETACH** | ✅ 完成（12/08 复跑 `detach_basic` 35/35；`attach_basic` 仍 7/7） |
-| **P2 GETREGSET** | ⬜ 仓库里没有可见提交（M3 已逾期，原定 12/04） |
-| **P3 GDB/strace** | ⬜ 仓库里没有可见提交（M4 12/10 / M5 12/11） |
-| 工作区 | P1-2 变更未提交；`docs/team/sandbox/p1-detach.*` 是个人练习（本地 `.git/info/exclude`，不入库） |
+| **P1-2 DETACH** | ✅ 完成并合并（PR #8；12/08 复跑 `detach_basic` 35/35，`attach_basic` 7/7） |
+| **P2 GETREGSET** | 🟡 分支已推（`feat/p2-getregset`、`feat/p2-fpu`），**未合**；缺测试/文档，review 意见见 `P2-分支修复与合并手册`（12/15 仍无新提交） |
+| **P3 GDB/strace** | 🟡 分支已推（`docs/p3-*`、`feat/p3-W1D2strace` 仅把 strace 加进 initramfs），**未合** |
+| 工作区 | P1-4 改动未提交（`negative.c`、设计 §4.5、journal、HANDOFF）；个人文件走本地 exclude |
 | 容器 | `amazing_shockley` 已停止（12/07 22:00 查）；需要时 `docker start -ai amazing_shockley` |
 
-> **重要**：从 11/29 到 12/07 没有新提交。P1-1 之后项目停了一周多，
-> 而 M2/M3/M4 已逾期/临近。新对话必须先把“进度抢救”放在“学习复盘”前面。
+> **重要**：11/29 之后项目停了一周多，P1-2 直到 12/07 才开工、12/08 才合入（PR #8）。
+> M3（GETREGSET）已逾期、M4（GDB 全链路）12/10 临近。新对话先把“进度抢救”放在“学习复盘”前面。
 
 ---
 
@@ -120,7 +120,7 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 
 | 角色 | 谁 | 任务 | 现状 |
 |---|---|---|---|
-| P1 内核主干 | `qingqiu-cmd`（用户本人） | ATTACH/DETACH/状态机/SEIZE/kselftest | P1-1 ✅；P1-2 ✅ 待验证 |
+| P1 内核主干 | `qingqiu-cmd`（用户本人） | ATTACH/DETACH/状态机/SEIZE/kselftest | P1-1 ✅；P1-2 ✅（#8）；P1-4 第一版 12/15 待验证 |
 | P2 寄存器翻译 | 待确认 | GETREGSET/SETREGSET/FPU | 仓库无提交 |
 | P3 工具与证据 | 待确认 | 测试/工具/Demo/文档 | 仓库无提交 |
 
@@ -230,9 +230,10 @@ GETREGS（rip != 0）→ SIGKILL → waitpid(SIGKILL)。
 
 ---
 
-## 6. P1-2 DETACH（已实现，待容器验证）
+## 6. P1-2 DETACH（已完成并合并，PR #8）
 
-> 12/07 已落地：`ptrace/mod.rs:159`（tracee 侧 `ptrace_detach`）、`:352`（tracer 侧 `detach_tracee`）、
+> 12/07 落地、12/08 容器 35/35、PR #8 合入 `2e8c546ca`。
+> 代码：`ptrace/mod.rs:159`（tracee 侧 `ptrace_detach`）、`:352`（tracer 侧 `detach_tracee`）、
 > `:453`（`detach_tracer_stopped_with`，锁内检查）、`:467`（`detach_locked`）、
 > `syscall/ptrace.rs:66`（入口）、`test/initramfs/src/regression/process/ptrace/detach_basic.c`（4 个用例）、
 > 设计文档 §4.2、`journal/p1.md` 的 2026-12-07 条目。
@@ -418,7 +419,7 @@ git branch -d feat/p1-detach
 只剩 13 天，**不能再按原计划慢慢来**。建议顺序：
 
 1. **今天/明天**：确认 P2/P3 是否有进展；没有就重排。
-2. **12/08–12/09**：P1-2 容器验证 + P2 GETREGSET `NT_PRSTATUS` 必须落地。
+2. **12/08–12/09**：P2 GETREGSET `NT_PRSTATUS`（队员）落地；P1 侧做 P1-4 负向测试。
 3. **12/10–12/11**：GDB attach + 断点/单步/detach；strace `-p` 基础。
 4. **12/12–12/17**：kselftest 尽力、性能、差分、创新负例、设计文档。
 5. **12/18**：代码冻结。
