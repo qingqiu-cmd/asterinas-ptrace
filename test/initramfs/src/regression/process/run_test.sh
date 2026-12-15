@@ -54,6 +54,7 @@ if [ "$(uname -m)" = "x86_64" ]; then
     ./ptrace/attach_basic
     ./ptrace/detach_basic
     ./ptrace/negative
+    ./ptrace/getregset_basic
 fi
 
 ./sched/sched_attr_getset

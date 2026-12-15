@@ -281,12 +281,113 @@ ENABLE_REGRESSION_TEST=true`，guest `/test/process`）。
   与 Linux `ptrace_unlink` 清 ptrace flags 的行为对齐，但本仓库未逐行核对；
 - 未处理 group-stop / `SEIZE` 场景（P1-5）。
 
-### 4.3 GETREGSET / SETREGSET
+### 4.3 GETREGSET / SETREGSET（P2-1 / P2-2）
 
-- `NT_PRSTATUS` = 216 字节（复用 `CUserRegsStruct`）；
-- `iovec` 的 `iov_len` 语义（实验表：0 / 100 / 216 / 4096）；
-- `NT_X86_XSTATE`（如 GDB 需要）；
-- 安全：用户 `iov_len` 不可信，固定上限。
+#### 目标
+
+用“带标签的盒子”读写 tracee 的寄存器：`addr` 是标签（regset id），
+`data` 指向一个 `struct iovec`（`iov_base` 是缓冲区，`iov_len` 是长度）。
+
+当前仓库实现：x86-64 + `NT_PRSTATUS`（通用寄存器，216 字节）。
+FPU 盒子（`NT_FPREGSET` / `NT_X86_XSTATE`）在 `feat/p2-fpu` 分支，尚未合入。
+
+#### Linux ABI：iov_len 的真实规则（WSL2 6.6.87.2 实测）
+
+| iov_len | GETREGSET | 写回的 iov_len | SETREGSET |
+|---|---|---|---|
+| 0 | 成功，什么都不写 | 0 | 成功，什么都不改 |
+| 8 / 16 | 成功，按长度拷 | 原值 | 成功，只改对应字 |
+| 100 | **EINVAL**（不是 8 的倍数） | 100 | **EINVAL** |
+| 104 / 200 | 成功，按长度拷 | 原值 | 成功 |
+| 215 / 217 | **EINVAL** | 原值 | **EINVAL** |
+| 216 | 成功 | 216 | 成功（值合法时） |
+| 4096 / 4200 | 成功，只拷 216 | 216 | 成功，只取 216 |
+
+补充：
+
+- `iov_base = NULL` + `iov_len = 216` → `EFAULT`；`iov_len = 0` 时 NULL 也成功。
+- SETREGSET 传入非法寄存器值（如 `cs`/`ss` 为 0）→ `EIO`，与长度无关。
+- 同机 `NT_FPREGSET` 上限 512、`NT_X86_XSTATE` 上限 2688（CPU 决定）；
+  同样要求 8 的倍数、超长截断、短读按长度返回。
+- 实验代码与原始输出：`docs/team/experiments/regset_iovlen.c` / `.md`。
+
+**结论**：`iov_len % 8 != 0 → EINVAL` 这个检查是对的（我们一开始以为 Linux
+不要求对齐，实测推翻了）；有效长度 = `min(iov_len, regset 大小)`；长度 0 要成功。
+
+#### 调用链
+
+```
+ptrace(GETREGSET/SETREGSET, tid, addr=regset, data=&iov)
+  → sys_ptrace 的 PTRACE_GETREGSET / PTRACE_SETREGSET 分支（syscall/ptrace.rs）
+    1. addr 必须是 NT_PRSTATUS（1），否则 EINVAL
+    2. get_tracee(tid)                 → 不在表里 ESRCH（“表就是权限”）
+    3. 读 iovec：iov_base = *(usize*)data，iov_len = *(usize*)(data+8)
+    4. iov_len % 8 != 0                → EINVAL
+    5. effective_len = min(iov_len, size_of::<CUserRegsStruct>())
+    6. ptrace_get_regs()               → 取 stop 快照（没停则 ESRCH）
+    GET: 7. 把 27 个字段逐个 to_ne_bytes() 写进 [u8; 216]（不依赖 unsafe）
+         8. write_bytes(iov_base, &bytes[..effective_len])   → 失败 EFAULT
+         9. 把 effective_len 写回 iovec.iov_len
+    SET: 7. 读用户给的 effective_len 字节
+         8. 以 8 字节为一个字，覆盖 effective_len/8 个字（其余寄存器不变）
+         9. ptrace_set_regs(regs) 写回状态层
+        10. 写回 iovec.iov_len
+```
+
+#### NT_PRSTATUS 的 216 字节布局（x86-64）
+
+| 偏移 | 字段 | 偏移 | 字段 | 偏移 | 字段 |
+|---|---|---|---|---|---|
+| 0 | r15 | 72 | r8 | 144 | rflags |
+| 8 | r14 | 80 | rax | 152 | rsp |
+| 16 | r13 | 88 | rcx | 160 | ss |
+| 24 | r12 | 96 | rdx | 168 | fs_base |
+| 32 | rbp | 104 | rsi | 176 | gs_base |
+| 40 | rbx | 112 | rdi | 184 | ds |
+| 48 | r11 | 120 | orig_rax | 192 | es |
+| 56 | r10 | 128 | rip | 200 | fs |
+| 64 | r9 | 136 | cs | 208 | gs |
+
+27 个 8 字节字段，顺序与 Linux `struct user_regs_struct` 一致；GDB 按这个顺序解析。
+
+#### 错误码
+
+| 情况 | errno | 由谁返回 |
+|---|---|---|
+| 不认识的 regset id | `EINVAL` | syscall 层 |
+| `iov_len` 不是 8 的倍数 | `EINVAL` | syscall 层 |
+| iovec 的地址/缓冲区不可访问 | `EFAULT` | `read_val` / `write_bytes` |
+| tid 不是本 tracer 的 tracee | `ESRCH` | `get_tracee` |
+| tracee 没有停 | `ESRCH` | `check_ptrace_stopped` |
+| SETREGSET 寄存器值不合法 | `EIO` | arch 层校验 |
+
+#### 测试设计：`getregset_basic.c`
+
+用例直接来自上面的实测表：216 读成功、8/104 短读前缀一致、100 → EINVAL、
+4096 截断到 216、0 成功、未知 regset → EINVAL、SETREGSET 改 `rip` 再读回
+（读完恢复原值）、对没 trace 的进程 → ESRCH。
+
+12/15 容器验证：`getregset_basic` **25/25** 通过（`make run_kernel ENABLE_REGRESSION_TEST=true`）。
+
+#### 安全点
+
+- 用户 `iov_len` 不可信：先 `min` 到 216，再切切片；不能直接拿用户长度做下标。
+- 用户指针不可信：`read_val`/`write_bytes` 失败即返回 `EFAULT`，不影响内核状态。
+- 写入是“逐字段显式序列化”，不用 `unsafe`、也不用 `transmute`。
+
+#### 学习路线（怎么读这段代码）
+
+1. 先读本节的调用链 9 步，对照 `syscall/ptrace.rs` 的两个分支；
+2. 再读 `ptrace_get_regs` / `ptrace_set_regs`（状态层），理解“快照”从哪来；
+3. 再看 `arch/x86/ptrace.rs` 的 `CUserRegsStruct` 和 `from_regs`/`apply_to`；
+4. 最后用实验文件改长度，观察 errno 和写回值怎么变——比背规则有效。
+
+#### 局限
+
+- 只实现 x86-64 的 `NT_PRSTATUS`；XSTATE/FPREGSET 在 `feat/p2-fpu` 分支。
+- iovec 的两个字段用两次 `read_val` 读取（而不是一次读 struct），
+  是因为用户空间结构体对齐未知；行为等价。
+- SETREGSET 的“值合法性”校验依赖 arch 层，和 Linux 的细节可能还有差异。
 
 ### 4.4 SYSCALL 停
 

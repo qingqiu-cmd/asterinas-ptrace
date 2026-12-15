@@ -128,6 +128,151 @@ pub(super) fn sys_ptrace(
             ctx.user_space().write_val(data, &regs)?;
         }
         #[cfg(target_arch = "x86_64")]
+        PtraceRequest::PTRACE_GETREGSET => {
+            // Linux defines NT_PRSTATUS as 1 on x86-64.
+            const NT_PRSTATUS: usize = 1;
+            // `struct user_regs_struct` has 27 words (216 bytes) on x86-64.
+            const PRSTATUS_SIZE: usize = size_of::<arch_ptrace::CUserRegsStruct>();
+            if addr != NT_PRSTATUS {
+                return_errno_with_message!(Errno::EINVAL, "unsupported regset type");
+            }
+
+            // 2. 获取 tracee
+            let tracee = ctx.posix_thread.get_tracee(tid)?;
+            let tracee = tracee.as_posix_thread().unwrap();
+
+            // 3. 从用户空间读取 iovec
+            let iov_base: usize = ctx.user_space().read_val(data)?;
+            let iov_len: usize = ctx.user_space().read_val(data + 8)?;
+
+            // Linux rejects a length that is not a multiple of the word size.
+            // Verified on Linux 6.6: len=100 returns EINVAL, len=8/104 work.
+            if iov_len % 8 != 0 {
+                return_errno_with_message!(Errno::EINVAL, "invalid iov_len alignment");
+            }
+
+            // Linux copies min(iov_len, sizeof(struct user_regs_struct)) bytes
+            // and writes the copied length back to iov_len.
+            let effective_len = core::cmp::min(iov_len, PRSTATUS_SIZE);
+
+            // 6. 获取寄存器
+            let regs = tracee.ptrace_get_regs()?;
+
+            // Serialize by hand instead of transmuting the struct (safe Rust).
+            let mut regs_bytes = [0u8; PRSTATUS_SIZE];
+            regs_bytes[0..8].copy_from_slice(&regs.r15.to_ne_bytes());
+            regs_bytes[8..16].copy_from_slice(&regs.r14.to_ne_bytes());
+            regs_bytes[16..24].copy_from_slice(&regs.r13.to_ne_bytes());
+            regs_bytes[24..32].copy_from_slice(&regs.r12.to_ne_bytes());
+            regs_bytes[32..40].copy_from_slice(&regs.rbp.to_ne_bytes());
+            regs_bytes[40..48].copy_from_slice(&regs.rbx.to_ne_bytes());
+            regs_bytes[48..56].copy_from_slice(&regs.r11.to_ne_bytes());
+            regs_bytes[56..64].copy_from_slice(&regs.r10.to_ne_bytes());
+            regs_bytes[64..72].copy_from_slice(&regs.r9.to_ne_bytes());
+            regs_bytes[72..80].copy_from_slice(&regs.r8.to_ne_bytes());
+            regs_bytes[80..88].copy_from_slice(&regs.rax.to_ne_bytes());
+            regs_bytes[88..96].copy_from_slice(&regs.rcx.to_ne_bytes());
+            regs_bytes[96..104].copy_from_slice(&regs.rdx.to_ne_bytes());
+            regs_bytes[104..112].copy_from_slice(&regs.rsi.to_ne_bytes());
+            regs_bytes[112..120].copy_from_slice(&regs.rdi.to_ne_bytes());
+            regs_bytes[120..128].copy_from_slice(&regs.orig_rax.to_ne_bytes());
+            regs_bytes[128..136].copy_from_slice(&regs.rip.to_ne_bytes());
+            regs_bytes[136..144].copy_from_slice(&regs.cs.to_ne_bytes());
+            regs_bytes[144..152].copy_from_slice(&regs.rflags.to_ne_bytes());
+            regs_bytes[152..160].copy_from_slice(&regs.rsp.to_ne_bytes());
+            regs_bytes[160..168].copy_from_slice(&regs.ss.to_ne_bytes());
+            regs_bytes[168..176].copy_from_slice(&regs.fsbase.to_ne_bytes());
+            regs_bytes[176..184].copy_from_slice(&regs.gsbase.to_ne_bytes());
+            regs_bytes[184..192].copy_from_slice(&regs.ds.to_ne_bytes());
+            regs_bytes[192..200].copy_from_slice(&regs.es.to_ne_bytes());
+            regs_bytes[200..208].copy_from_slice(&regs.fs.to_ne_bytes());
+            regs_bytes[208..216].copy_from_slice(&regs.gs.to_ne_bytes());
+
+            // Copy the prefix and report how many bytes were actually written.
+            ctx.user_space()
+                .write_bytes(iov_base, &regs_bytes[..effective_len])?;
+            ctx.user_space().write_val(data + 8, &effective_len)?;
+        }
+        #[cfg(target_arch = "x86_64")]
+        PtraceRequest::PTRACE_SETREGSET => {
+            // Linux defines NT_PRSTATUS as 1 on x86-64.
+            const NT_PRSTATUS: usize = 1;
+            const PRSTATUS_SIZE: usize = size_of::<arch_ptrace::CUserRegsStruct>();
+            if addr != NT_PRSTATUS {
+                return_errno_with_message!(Errno::EINVAL, "unsupported regset type");
+            }
+
+            // 2. 获取 tracee
+            let tracee = ctx.posix_thread.get_tracee(tid)?;
+            let tracee = tracee.as_posix_thread().unwrap();
+
+            // 3. 读 iovec
+            let iov_base: usize = ctx.user_space().read_val(data)?;
+            let iov_len: usize = ctx.user_space().read_val(data + 8)?;
+
+            // See the GETREGSET branch: Linux requires a word-aligned length
+            // and applies the complete words contained in it.
+            if iov_len % 8 != 0 {
+                return_errno_with_message!(Errno::EINVAL, "invalid iov_len alignment");
+            }
+            let effective_len = core::cmp::min(iov_len, PRSTATUS_SIZE);
+
+            // 5. 【关键】先获取当前的寄存器快照（作为底本）
+            let mut regs = tracee.ptrace_get_regs()?;
+
+            // 6. 把用户传来的数据读到一个临时缓冲区里
+            let mut user_bytes = [0u8; PRSTATUS_SIZE];
+            ctx.user_space()
+                .read_bytes(iov_base, &mut user_bytes[..effective_len])?;
+
+            // 7. 将用户的数据覆盖到底本上（只覆盖前 effective_len 个字节）
+            let num_words = effective_len / 8;
+            for i in 0..num_words {
+                let mut word_bytes = [0u8; 8];
+                word_bytes.copy_from_slice(&user_bytes[i * 8..(i + 1) * 8]);
+                let val = usize::from_ne_bytes(word_bytes);
+
+                // 依次覆盖 CUserRegsStruct 里的字段
+                match i {
+                    0 => regs.r15 = val,
+                    1 => regs.r14 = val,
+                    2 => regs.r13 = val,
+                    3 => regs.r12 = val,
+                    4 => regs.rbp = val,
+                    5 => regs.rbx = val,
+                    6 => regs.r11 = val,
+                    7 => regs.r10 = val,
+                    8 => regs.r9 = val,
+                    9 => regs.r8 = val,
+                    10 => regs.rax = val,
+                    11 => regs.rcx = val,
+                    12 => regs.rdx = val,
+                    13 => regs.rsi = val,
+                    14 => regs.rdi = val,
+                    15 => regs.orig_rax = val,
+                    16 => regs.rip = val,
+                    17 => regs.cs = val,
+                    18 => regs.rflags = val,
+                    19 => regs.rsp = val,
+                    20 => regs.ss = val,
+                    21 => regs.fsbase = val,
+                    22 => regs.gsbase = val,
+                    23 => regs.ds = val,
+                    24 => regs.es = val,
+                    25 => regs.fs = val,
+                    26 => regs.gs = val,
+                    _ => unreachable!(),
+                }
+            }
+
+            // 8. 将修改后的完整寄存器写回内核
+            tracee.ptrace_set_regs(regs)?;
+
+            // 9. 写回 iovec.iov_len
+            ctx.user_space().write_val(data + 8, &effective_len)?;
+        }
+
+        #[cfg(target_arch = "x86_64")]
         PtraceRequest::PTRACE_SETREGS => {
             let tracee = ctx.posix_thread.get_tracee(tid)?;
             let tracee = tracee.as_posix_thread().unwrap();
@@ -266,7 +411,9 @@ enum PtraceRequest {
     // /// Single-steps the thread, and the next syscall will not be executed.
     // PTRACE_SYSEMU_SINGLESTEP = 32,
     // /// Gets register contents.
-    // PTRACE_GETREGSET = 0x4204,
-    // /// Sets register contents.
-    // PTRACE_SETREGSET = 0x4205,
+    #[cfg(target_arch = "x86_64")]
+    PTRACE_GETREGSET = 0x4204,
+    /// Sets register contents.
+    #[cfg(target_arch = "x86_64")]
+    PTRACE_SETREGSET = 0x4205,
 }
