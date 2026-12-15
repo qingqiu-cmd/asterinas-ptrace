@@ -87,10 +87,6 @@ head -5 /tmp/strace.log
    加 `-fdebug-prefix-map=$PWD=.` 后显示 `file ./demo.c`（依据：12/15 guest 的 `break bump` 输出）。
 3. **体积**：无 gdb 的 initramfs 101982 扇区；加默认 gdb + demo 后 166134 扇区；再加 strace 166742 扇区（2KB/扇区）。
    依据：三次构建输出 `ISO image produced: ... sectors`。
-4. **`gdb --version` 能跑不等于 GDB 完整可用**：第一次 `--version` 已经过，但 `info registers`/断点
-   才把数据目录、符号、断点字节这些路径走全；验证要按 `--version` → attach → 断点 → 单步 → detach
-   一步一步来。
-
 ## 6. 还没做
 
 - 交互式 `gdb -q -p <PID>` 跑一遍、录屏（batch 已经通过）；
