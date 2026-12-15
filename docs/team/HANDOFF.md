@@ -106,9 +106,9 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 | GitLab `main`/`master` | 已在 `2e8c546ca`（12/08 镜像，两分支同一 commit） |
 | **P1-1 ATTACH** | ✅ 完成（PR #6，`attach_basic` 7/7） |
 | **P1-2 DETACH** | ✅ 完成并合并（PR #8；12/08 复跑 `detach_basic` 35/35，`attach_basic` 7/7） |
-| **P2 GETREGSET** | 🟡 **P1 接手**：`feat/getregset`（25/25）与 `feat/fpu`（27/27）两个分支，均已容器验证、待合 |
+| **P2 GETREGSET** | 🟡 **P1 接手**：getregset 已合（#15，25/25）；`feat/fpu`（27/27）已 rebase，待合 |
 | **P3 GDB/strace** | 🟡 分支已推（`docs/p3-*`、`feat/p3-W1D2strace` 仅把 strace 加进 initramfs），**未合** |
-| 工作区 | `feat/getregset` 已推；`feat/fpu` 本地分支（未推）；个人文件走本地 exclude |
+| 工作区 | `feat/fpu` 本地分支（待推/开 PR）；个人文件走本地 exclude |
 | 容器 | `amazing_shockley` 已停止（12/07 22:00 查）；需要时 `docker start -ai amazing_shockley` |
 
 > **重要**：11/29 之后项目停了一周多，P1-2 直到 12/07 才开工、12/08 才合入（PR #8）。

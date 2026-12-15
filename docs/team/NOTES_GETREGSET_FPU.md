@@ -12,8 +12,8 @@
 
 | 分支 | 内容 | 状态 |
 |---|---|---|
-| `feat/getregset` | P2 的 4 个提交（rebase 到 main）+ P1 的 ABI 修复 + 测试 + 文档 | 已推送，待开 PR |
-| `feat/fpu` | `feat/getregset` + FPU 盒子（状态保存/恢复、两个 regset、测试、文档） | 本地分支，待推送/开 PR |
+| `feat/getregset` | P2 的 4 个提交（rebase 到 main）+ P1 的 ABI 修复 + 测试 + 文档 | ✅ 已合并（PR #15，`d8ac15dbf`） |
+| `feat/fpu` | FPU 盒子（状态保存/恢复、两个 regset、测试、文档） | 已 rebase 到新 main，待开 PR |
 
 合并顺序：先 `feat/getregset`，再 `feat/fpu`（后者基于前者）。
 
