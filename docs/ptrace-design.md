@@ -294,10 +294,50 @@ ENABLE_REGRESSION_TEST=true`，guest `/test/process`）。
 - `orig_rax` 在入口/出口的语义；
 - `PTRACE_O_TRACESYSGOOD` 下的 `SIGTRAP|0x80`。
 
-### 4.5 安全门
+### 4.5 安全门（P1-4）
 
-- capability + Yama 的调用链；
-- 负向测试：非祖先 / 重复 attach / attach 自己 / scope=3。
+#### 调用链
+
+```
+ptrace(ATTACH, tid)
+  → sys_ptrace: PTRACE_ATTACH 分支（syscall/ptrace.rs:48-65）
+    → pid_table 找线程（不存在 → ESRCH；已退出 → ESRCH）
+    → do_ptrace_attach（syscall/ptrace.rs:176）
+        1. tracer 不是主线程          → EOPNOTSUPP
+        2. 同一进程（含 attach 自己）  → EPERM
+        3. check_alien_access_from(ATTACH_WITH_REAL_CREDS)（alien_access.rs:15）
+             → capability LSM（capability.rs:51）：uid/gid 全等 或 CAP_SYS_PTRACE
+             → Yama LSM（yama.rs:27）：scope 0 放行 / 1 祖先或 CAP / 2 仅 CAP / 3 一律拒绝
+        4. attach_to → set_tracer（已有人 trace → EPERM）
+```
+
+**其余请求的权限就是 `tracees` 表本身**：`get_tracee(tid)` 不在表里 → `ESRCH`
+（`ptrace/mod.rs:305`）。它们不再经过 capability/Yama——因为“能操作”等价于“你正在 trace 它”。
+
+#### 负向测试（`negative.c`）
+
+| 用例 | 期望 errno | 证明什么 |
+|---|---|---|
+| attach 自己 | `EPERM` | 同进程门（`do_ptrace_attach` 第 2 条） |
+| attach 不存在的 tid | `ESRCH` | `pid_table` 查不到 |
+| 对已 trace 的线程再次 ATTACH | `EPERM` | `set_tracer` 拒绝；且关系不被破坏（随后 DETACH 成功） |
+| detach 一个没被 trace 的进程 | `ESRCH` | `tracees` 表查不到 |
+| GETREGS 一个没被 trace 的进程 | `ESRCH` | 同上（表就是权限） |
+| 非 tracer 的另一进程对 tracee 调 GETREGS / DETACH | `ESRCH` | 即使同 uid、同权限，不在表里也操作不了 |
+
+>`detach_basic.c` 还覆盖：跑着时 DETACH→`ESRCH`、重复 DETACH→`ESRCH`；
+>两个文件开头用 `SKIP_TEST_IF(scope == 3)` 处理 Yama 的 NoAttach 配置。
+
+#### 已知缺口
+
+1. **非祖先进程 attach**：内核实现是 Yama Relational（`yama.rs:128` 默认 scope=1）
+   且 root 持有 `CAP_SYS_PTRACE`，测试又以 root 运行，所以“非祖先 → EPERM”目前造不出来；
+   要测需要把 tracer 降权到非 root（如 uid 1000）并把 target 留在 root，或控制
+   `CAP_SYS_PTRACE`。已记入 `journal/p1.md`，P1-4 收尾时补。
+2. **非主线程 tracer（EOPNOTSUPP）**：`ptrace/` 测试目录目前只链接 `-no-pie`，
+   没有 `-pthread`；要测需要先决定是否给该目录加 pthread 链接。
+3. **scope=3 的拒绝行为**：`YamaScope::NoAttach` 一旦设置不可降回（`yama.rs:88-99`），
+   会污染同一进程后续的测试，所以只做跳过、不主动设置。
 
 ---
 
