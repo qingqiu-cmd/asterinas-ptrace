@@ -288,7 +288,7 @@ ENABLE_REGRESSION_TEST=true`，guest `/test/process`）。
 用“带标签的盒子”读写 tracee 的寄存器：`addr` 是标签（regset id），
 `data` 指向一个 `struct iovec`（`iov_base` 是缓冲区，`iov_len` 是长度）。
 
-当前仓库实现（`feat/fpu` 分支）：x86-64 的 `NT_PRSTATUS`（通用寄存器，216 字节）
+当前 main 实现：x86-64 的 `NT_PRSTATUS`（通用寄存器，216 字节）
 和两个 FPU 盒子 `NT_FPREGSET` / `NT_X86_XSTATE`。
 
 #### Linux ABI：iov_len 的真实规则（WSL2 6.6.87.2 实测）
@@ -311,8 +311,7 @@ ENABLE_REGRESSION_TEST=true`，guest `/test/process`）。
   同样要求 8 的倍数、超长截断、短读按长度返回。
 - 实验代码与原始输出：`docs/team/experiments/regset_iovlen.c` / `.md`。
 
-**结论**：`iov_len % 8 != 0 → EINVAL` 这个检查是对的（我们一开始以为 Linux
-不要求对齐，实测推翻了）；有效长度 = `min(iov_len, regset 大小)`；长度 0 要成功。
+**结论**：`iov_len % 8 != 0 → EINVAL` 这个检查是对的。我开始以为 Linux 不要求对齐，实测推翻了；有效长度 = `min(iov_len, regset 大小)`；长度 0 要成功。
 
 #### 调用链
 
@@ -426,10 +425,7 @@ ptrace(GETREGSET/SETREGSET, tid, addr=regset, data=&iov)
 
 #### 学习路线（怎么读这段代码）
 
-1. 先读本节的调用链 9 步，对照 `syscall/ptrace.rs` 的两个分支；
-2. 再读 `ptrace_get_regs` / `ptrace_set_regs`（状态层），理解“快照”从哪来；
-3. 再看 `arch/x86/ptrace.rs` 的 `CUserRegsStruct` 和 `from_regs`/`apply_to`；
-4. 最后用实验文件改长度，观察 errno 和写回值怎么变——比背规则有效。
+先顺着调用链走一遍：`syscall/ptrace.rs` 的两个分支（GET/SET），对着本节前面那 9 步看；再回到 `ptrace_get_regs` / `ptrace_set_regs`，弄清楚快照从哪来；然后看 `arch/x86/ptrace.rs` 的 `CUserRegsStruct` 和 `from_regs`/`apply_to`，确认 27 个字段的顺序；最后拿 `experiments/regset_iovlen.c` 改 `iov_len` 跑一下，看 errno 和写回值怎么变。改长度比背规则好记。
 
 #### 局限
 
@@ -483,7 +479,7 @@ ptrace(ATTACH, tid)
 1. **非祖先进程 attach**：内核实现是 Yama Relational（`yama.rs:128` 默认 scope=1）
    且 root 持有 `CAP_SYS_PTRACE`，测试又以 root 运行，所以“非祖先 → EPERM”目前造不出来；
    要测需要把 tracer 降权到非 root（如 uid 1000）并把 target 留在 root，或控制
-   `CAP_SYS_PTRACE`。已记入 `journal/p1.md`，P1-4 收尾时补。
+   `CAP_SYS_PTRACE`。已记入 `journal/p1.md`；P1-4 已合（#14），这条还没补。
 2. **非主线程 tracer（EOPNOTSUPP）**：`ptrace/` 测试目录目前只链接 `-no-pie`，
    没有 `-pthread`；要测需要先决定是否给该目录加 pthread 链接。
 3. **scope=3 的拒绝行为**：`YamaScope::NoAttach` 一旦设置不可降回（`yama.rs:88-99`），
