@@ -495,7 +495,7 @@ M6 kselftest 部分通过（原因见设计 §6.2）。最新计划/可选项目
 |---|---|
 | `docs/team/HANDOFF.md` | 本文件 |
 | `README.md` | 提交用说明 + “创新点与我们的不同” |
-| `docs/ptrace-design.md` | 设计文档（§4.1–4.6 已填，§3/§5–§8 待补） |
+| `docs/ptrace-design.md` | 设计文档（§4.1–4.6 有内容；§3/§4.4/§5–§8 待补） |
 | `docs/team/P1_GUIDE.md` | P1 教材（OS 基础、读代码路线） |
 | `docs/team/CODE_TOUR_02.md` | `ptrace/mod.rs` 逐段讲解 |
 | `docs/team/CODE_TOUR_02_SIMPLE.md` / `DEEP_DIVE.md` / `GLOSSARY.md` | 学习笔记 |
