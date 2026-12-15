@@ -5,7 +5,7 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(target_arch = "x86_64")]
-use ostd::arch::cpu::context::{FsBase, GsBase};
+use ostd::arch::cpu::context::{FpuContext, FsBase, GsBase};
 use ostd::{arch::cpu::context::UserContext, sync::Waiter};
 
 use super::{AsPosixThread, PosixThread};
@@ -197,6 +197,32 @@ impl PosixThread {
     pub(crate) fn ptrace_set_regs(&self, regs: arch_ptrace::CUserRegsStruct) -> Result<()> {
         let status = self.get_tracee_status()?;
         status.set_regs(regs)
+    }
+
+    /// Gets the FPU register state of this thread for ptrace.
+    ///
+    /// The returned bytes have the layout of the CPU's XSAVE area (or the
+    /// legacy FXSAVE area when XSAVE is unavailable).
+    ///
+    /// # Errors
+    ///
+    /// Returns `ESRCH` if this thread is not ptrace-stopped.
+    #[cfg(target_arch = "x86_64")]
+    pub(crate) fn ptrace_get_fpu_bytes(&self) -> Result<Vec<u8>> {
+        let status = self.get_tracee_status()?;
+        status.get_fpu_bytes()
+    }
+
+    /// Sets the FPU register state of this thread for ptrace.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ESRCH` if this thread is not ptrace-stopped, or `EINVAL` if
+    /// `bytes` is longer than the saved FPU state.
+    #[cfg(target_arch = "x86_64")]
+    pub(crate) fn ptrace_set_fpu_bytes(&self, bytes: &[u8]) -> Result<()> {
+        let status = self.get_tracee_status()?;
+        status.set_fpu_bytes(bytes)
     }
 
     /// Reads one word in the tracee's USER area.
@@ -592,6 +618,7 @@ impl TraceeStatus {
             state.gs_base = Some(supp.gs_base().get());
             state.user_context = Some(user_ctx.clone());
             state.set_orig_syscall_ret(ctx.thread_local.orig_syscall_ret());
+            state.fpu_context = Some(supp.fpu().get());
         }
         self.is_stopped.store(true, Ordering::Relaxed);
         drop(state);
@@ -621,6 +648,7 @@ impl TraceeStatus {
                 state.user_context = None;
                 state.fs_base = None;
                 state.gs_base = None;
+                state.fpu_context = None;
                 state.clear_orig_syscall_ret();
             }
             state.is_tracing_syscall = false;
@@ -638,6 +666,7 @@ impl TraceeStatus {
             let supp = ctx.thread_local.supp_user_context();
             supp.fs_base().set(state.fs_base.take().unwrap());
             supp.gs_base().set(state.gs_base.take().unwrap());
+            supp.fpu().set(state.fpu_context.take().unwrap());
             ctx.thread_local
                 .set_orig_syscall_ret(state.take_orig_syscall_ret());
         }
@@ -749,6 +778,30 @@ impl TraceeStatus {
             gs_base.as_mut().unwrap(),
         )?;
         state.orig_syscall_ret = regs.orig_rax;
+
+        Ok(())
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn get_fpu_bytes(&self) -> Result<Vec<u8>> {
+        // Hold the lock first to avoid race conditions.
+        let state = self.state.lock();
+        self.check_ptrace_stopped(&state)?;
+
+        Ok(state.fpu_context.as_ref().unwrap().as_bytes().to_vec())
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn set_fpu_bytes(&self, bytes: &[u8]) -> Result<()> {
+        // Hold the lock first to avoid race conditions.
+        let mut state = self.state.lock();
+        self.check_ptrace_stopped(&state)?;
+
+        let fpu_bytes = state.fpu_context.as_mut().unwrap().as_bytes_mut();
+        if bytes.len() > fpu_bytes.len() {
+            return_errno_with_message!(Errno::EINVAL, "invalid FPU register size");
+        }
+        fpu_bytes[..bytes.len()].copy_from_slice(bytes);
 
         Ok(())
     }
@@ -881,6 +934,9 @@ struct TraceeState {
     /// or [`Self::NOT_A_SYSCALL`] for non-syscall stops.
     #[cfg(target_arch = "x86_64")]
     orig_syscall_ret: usize,
+    /// The FPU context of the tracee at the time of ptrace-stop.
+    #[cfg(target_arch = "x86_64")]
+    fpu_context: Option<FpuContext>,
 }
 
 impl TraceeState {
@@ -899,6 +955,8 @@ impl TraceeState {
             gs_base: None,
             #[cfg(target_arch = "x86_64")]
             orig_syscall_ret: Self::NOT_A_SYSCALL,
+            #[cfg(target_arch = "x86_64")]
+            fpu_context: None,
         }
     }
 

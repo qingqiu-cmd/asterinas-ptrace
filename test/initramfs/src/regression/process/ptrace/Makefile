@@ -10,6 +10,7 @@ C_OBJS_FILTER += \
 	attach_basic \
 	detach_basic \
 	getregset_basic \
+	getregset_fpu \
 	negative \
 	debuggee \
 	debugger \
