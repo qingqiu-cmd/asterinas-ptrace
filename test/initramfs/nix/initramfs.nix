@@ -27,6 +27,21 @@ let
     else
       null;
   resolv_conf = pkgs.callPackage ./resolv_conf.nix { dnsServer = dnsServer; };
+  # GDB for the guest.  Use the default package so it comes from the Nix cache
+  # (the minimal override has a smaller closure but must be built from source).
+  gdb = pkgs.gdb;
+  # Demo target for the GDB end-to-end demo: compiled with debug info, no PIE.
+  demo = pkgs.stdenv.mkDerivation {
+    pname = "ptrace-demo";
+    version = "0.1";
+    src = ./demo.c;
+    dontUnpack = true;
+    buildCommand = ''
+      mkdir -p $out/bin
+      cp $src demo.c
+      ${pkgs.gcc}/bin/gcc -g -O0 -no-pie -fdebug-prefix-map=$PWD=. -o $out/bin/demo demo.c
+    '';
+  };
   # Whether the initramfs should include evtest, a common tool to debug input devices (`/dev/input/eventX`)
   is_evtest_included = false;
 
@@ -34,6 +49,9 @@ let
     busybox
     etc
     resolv_conf
+    gdb
+    demo
+    pkgs.strace
   ]
   ++ lib.optionals (benchmark != null) [ benchmark.package ]
   ++ lib.optionals (conformance != null) [ conformance.package ]
@@ -51,6 +69,9 @@ stdenvNoCC.mkDerivation {
     ln -sfn usr/lib $out/lib
     ln -sfn usr/lib64 $out/lib64
     cp -r ${busybox}/bin/* $out/bin/
+    cp ${gdb}/bin/gdb $out/bin/gdb
+    cp ${demo}/bin/demo $out/bin/demo
+    cp ${pkgs.strace}/bin/strace $out/bin/strace
     ${lib.optionalString is_evtest_included ''
       cp -r ${pkgs.evtest}/bin/* $out/bin/
     ''}
@@ -96,5 +117,9 @@ stdenvNoCC.mkDerivation {
       fi
       cp -r $dep_path $out/nix/store/
     done < ${writeClosure all_pkgs}
+
+    # GDB loads its scripts and Python modules from its own store path, which the
+    # loop above skips because gdb is in all_pkgs.  Copy it as well.
+    cp -r ${gdb} $out/nix/store/
   '';
 }
