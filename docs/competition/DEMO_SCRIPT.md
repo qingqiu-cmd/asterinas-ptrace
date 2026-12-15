@@ -9,6 +9,7 @@
 ## 0. 录屏前检查（5 分钟）
 
 - [ ] QEMU 能启动：`make run_kernel` 进得去
+- [ ] 构建时带 `ENABLE_REGRESSION_TEST=true`（第 4 段要跑 `/test/process/ptrace/negative`）
 - [ ] guest 里有 `gdb`、`strace`（`gdb --version` / `strace -V`）
 - [ ] 终端字号 ≥ 18，背景纯色，关掉通知
 - [ ] 分辨率 1920×1080，录屏软件 30fps
@@ -35,19 +36,9 @@
 
 ### 2.1 准备目标程序
 
-```bash
-# guest 内
-cat > /tmp/demo.c <<'EOF'
-#include <stdio.h>
-#include <unistd.h>
-int counter = 0;
-void bump(void) { counter++; }
-int main(void) {
-    for (;;) { bump(); sleep(1); }
-}
-EOF
-gcc -g -O0 -no-pie -o /tmp/demo /tmp/demo.c
-/tmp/demo &
+```sh
+# guest 内：/bin/demo 是 initramfs 里预编译好的目标程序（guest 没有 gcc）
+/bin/demo &
 echo "PID=$!"
 ```
 
@@ -61,7 +52,7 @@ gdb -q -p <PID>
 (gdb) continue
 ```
 
-**预期**：GDB 停在 `bump`，显示 `Breakpoint 1, bump () at demo.c:4`。
+**预期**：GDB 停在 `bump`，显示 `Breakpoint 1, bump () at ./demo.c:9`。
 
 ### 2.3 看寄存器 / 内存 / 单步
 
@@ -90,13 +81,13 @@ gdb -q -p <PID>
 
 ### 3.1 直接跟踪
 
-```bash
+```sh
 # guest 内
-strace -e trace=openat -o /tmp/trace.log /bin/cat /etc/hostname
-head -5 /tmp/trace.log
+strace -e trace=openat -o /tmp/trace.log /bin/cat /etc/hosts
+grep -m1 'openat.*"/etc/hosts"' /tmp/trace.log
 ```
 
-**预期**：看到 `openat(AT_FDCWD, "/etc/hostname", O_RDONLY...)`。
+**预期**：看到 `openat(AT_FDCWD, "/etc/hosts", O_RDONLY) = 3`（flags 以实际为准）。
 
 ### 3.2 接 sctrace（宿主机）
 
@@ -123,39 +114,30 @@ tools/sctrace.sh book/src/kernel/linux-compatibility/syscall-flag-coverage/proce
 
 ## 4. 安全：非祖先 attach 被拒（3:30–4:15）
 
-```bash
+```sh
 # guest 内
-cat > /tmp/sibling.c <<'EOF'
-#include <stdio.h>
-#include <unistd.h>
-#include <sys/ptrace.h>
-#include <errno.h>
-#include <string.h>
-int main(void) {
-    pid_t p = fork();
-    if (p == 0) { pause(); }
-    sleep(1);
-    if (ptrace(PTRACE_ATTACH, p, 0, 0) == -1)
-        printf("attach failed: %s\n", strerror(errno));
-    else
-        printf("attach succeeded (unexpected)\n");
-    return 0;
-}
-EOF
-gcc -o /tmp/sibling /tmp/sibling.c
-/tmp/sibling
+cd /test/process
+./ptrace/negative
 ```
 
-**预期**：`attach failed: Operation not permitted`（`EPERM`），因为 Yama scope=1
-只允许祖先 attach。
+**预期**：最后两行是：
+
+```text
+test_negative summary: 16 tests passed, 0 tests failed
+test_nonancestor_attach_eperm summary: 7 tests passed, 0 tests failed
+```
+
+说明：`test_nonancestor_attach_eperm` 里 target 和 tracer 都降到 uid/gid 1000，
+tracer 是 target 的兄弟进程（非祖先），也没有 `CAP_SYS_PTRACE`；capability 门放行后，
+Yama scope=1 把这次 attach 拒成 `EPERM`。
 
 再展示：
 
 ```bash
-grep -rn "unsafe" kernel/core/src --include=*.rs | wc -l
+grep -rnE '\bunsafe[[:space:]]*\{' kernel/core/src --include=*.rs | wc -l
 ```
 
-**预期**：`0`（`kernel/` 里没有 `unsafe`）。
+**预期**：`0`（`kernel/core/src/lib.rs` 里还有 `#![deny(unsafe_code)]`）。
 
 ---
 
@@ -166,7 +148,7 @@ grep -rn "unsafe" kernel/core/src --include=*.rs | wc -l
 | 证据 | 结果 |
 |---|---|
 | 回归测试 | 24 个基线 + N 个新增，全绿 |
-| kselftest | `x86:ptrace_syscall_64`（通过 / 部分通过 + 原因） |
+| kselftest | `x86:ptrace_syscall_64` 部分通过（测试不在 6.18 构建里，原因见设计 §6.2） |
 | 差分 | 5 个场景，X 个一致、Y 个已知差异 |
 | 性能 | attach 延迟 / stop→cont 往返（表） |
 

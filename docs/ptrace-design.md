@@ -571,10 +571,25 @@ test_getregset_fpu    summary: 27 tests passed, 0 tests failed
 - 新增：ATTACH/DETACH、GETREGSET/SETREGSET、安全负向；
 - 命令：`make run_kernel AUTO_TEST=regression`，看 `qemu.log`。
 
-### 6.2 kselftest
+### 6.2 kselftest（部分通过，原因如下）
 
-- `x86:ptrace_syscall_64` 从 blocklist 移除并通过（或记录部分通过原因）；
-- 命令：`CONFORMANCE_TEST_SELECTOR=x86:ptrace_syscall_64 make run_kernel AUTO_TEST=conformance CONFORMANCE_TEST_SUITE=kselftest`。
+- 结论：`x86:ptrace_syscall_64` 在本项目的 kselftest 构建中**没有被编出来**，无法做“解屏蔽”验证。
+- 原因：Linux v6.18 的 `tools/testing/selftests/x86/Makefile` 把 `ptrace_syscall` 放在
+  `TARGETS_C_32BIT_NEEDED`，只有 `CAN_BUILD_I386` 和 `CAN_BUILD_X86_64` 同时为 1 时才加入
+  64 位列表；Nix 的 kselftest-6.18 构建里没有任何 `_32` 测试（24 个 x86 条目，`_32` 计数为 0），
+  所以 `ptrace_syscall_32` / `ptrace_syscall_64` 都不在 `kselftest-list.txt` 中，selector 报
+  `Error: unknown kselftest test: x86:ptrace_syscall_64`。
+- 而且 `x86/ptrace_syscall.c` 的 `main()` 一上来就跑 `test_sys32_regs(do_full_int80)`（int 0x80）；
+  Asterinas 没有 32 位兼容（只支持现代 `syscall` 指令的 64 位应用），即便编出来也不会过。
+- 替代证据：`test/initramfs/src/regression/process/ptrace/ptrace.c` 的
+  `test_ptrace_syscall_stop_wait_continue`（9/9）覆盖 `PTRACE_SYSCALL` 入口/出口 +
+  `PTRACE_O_TRACESYSGOOD`；整个 `ptrace` 测试二进制 17 个用例、142 条断言全过。
+- 同 blocklist 里的 `x86:single_step_syscall_64` 能编出来，但实测 0/1（失败），也不能当证据。
+- 复现命令：
+  `CONFORMANCE_TEST_SELECTOR=x86:ptrace_syscall_64 make run_kernel AUTO_TEST=conformance CONFORMANCE_TEST_SUITE=kselftest`
+  → `Error: unknown kselftest test: x86:ptrace_syscall_64`。
+- 上游依据：[x86/Makefile (v6.18)](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/tools/testing/selftests/x86/Makefile?h=v6.18)、
+  [x86/ptrace_syscall.c (v6.18)](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/tools/testing/selftests/x86/ptrace_syscall.c?h=v6.18)。
 
 ### 6.3 与 Linux 的差分
 
