@@ -56,15 +56,17 @@ git branch -vv
 docker ps -a --filter ancestor=asterinas/dev:0.19.0-20261012
 ```
 
-12/07 的期望：
+12/15 的期望：
 
 - `pwd` = `/home/oscamp/asterinas`
 - `origin` = GitHub（SSH）；`gitlab` = 比赛 GitLab（HTTPS）；`upstream` = Asterinas
-- HEAD = `2e8c546ca`（P1-2 合并后）
-- 工作区干净（`retro/`、`sandbox/p1-detach.*` 走本地 exclude）
-- 没有运行中的 dev 容器
+- HEAD = `b2f3ffd8d`（PR #16 之后）
+- 主工作区在 `main`、干净；另有 worktree `.worktrees/p1-invariants`（`feat/p1-invariants`，待合）
+- 容器可能停着：用 `docker ps -a` 查
 
 如果和上面不一致，**以仓库为准**，并在回复里告诉用户“状态已变化”。
+
+---
 
 ## 0.3 提交链路（两张网）
 
@@ -93,26 +95,30 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 
 - 比赛硬截止：**12/20 全部构建完成；12/23 全部提交完成**。
 - 评分：实现 50% + 文档 20% + Demo 20% + 创新 10%。
-- 当前日期：**2026-12-07**，距 12/20 还有 **13 天**。
+- 当前日期：**2026-12-15**，距 12/20 还有 **5 天**。
 
 ---
 
-## 2. 当前状态（截至 2026-12-08）
+## 2. 当前状态（截至 2026-12-15）
 
 | 项 | 状态 |
 |---|---|
-| 本地 `main` | `2e8c546ca`（PR #8 squash），与 `origin/main` 同步 |
-| GitHub PR | #1–#8 已合并（工作流、基线、P1-1、学习文档、P1-2） |
-| GitLab `main`/`master` | 已在 `2e8c546ca`（12/08 镜像，两分支同一 commit） |
-| **P1-1 ATTACH** | ✅ 完成（PR #6，`attach_basic` 7/7） |
-| **P1-2 DETACH** | ✅ 完成并合并（PR #8；12/08 复跑 `detach_basic` 35/35，`attach_basic` 7/7） |
-| **P2 GETREGSET** | 🟡 **P1 接手**：getregset 已合（#15，25/25）；`feat/fpu`（27/27）已 rebase，待合 |
-| **P3 GDB/strace** | 🟡 分支已推（`docs/p3-*`、`feat/p3-W1D2strace` 仅把 strace 加进 initramfs），**未合** |
-| 工作区 | `feat/fpu` 本地分支（待推/开 PR）；个人文件走本地 exclude |
-| 容器 | `amazing_shockley` 已停止（12/07 22:00 查）；需要时 `docker start -ai amazing_shockley` |
+| 本地 `main` | `b2f3ffd8d`（PR #16），与 `origin/main` 同步 |
+| GitHub PR | #1–#16 已合并（含 P1-2 #8、P1-4 #14、GETREGSET #15、FPU #16） |
+| GitLab `main`/`master` | 上次镜像在 12/08（`2e8c546ca`），之后没再 mirror；提交前要重新跑 |
+| **P1-1 ATTACH** | ✅ #6（`attach_basic` 7/7） |
+| **P1-2 DETACH** | ✅ #8（`detach_basic` 35/35） |
+| **P1-3 状态机不变量** | 🟡 已写、待合（`feat/p1-invariants`，worktree `.worktrees/p1-invariants`，`23ca72b4a`） |
+| **P1-4 负向测试** | ✅ #14（`negative` 16/16） |
+| **P1-5 SEIZE** | ⬜ stretch |
+| **P1-6 FPU 保存** | ✅ 随 FPU #16 合入（P1 接手） |
+| **P2 GETREGSET/FPU** | ✅ #15、#16（P1 接手完成，`getregset_basic` 25/25、`getregset_fpu` 27/27） |
+| **P3 GDB/strace** | 🟡 分支未合；GDB 还没进 guest，M4 没证据 |
+| 工作区 | 主工作区 `main` 干净；个人文件走本地 exclude；另有 P1-3 的 worktree |
+| 容器 | `amazing_shockley`（`docker ps -a` 确认） |
 
-> **重要**：11/29 之后项目停了一周多，P1-2 直到 12/07 才开工、12/08 才合入（PR #8）。
-> M3（GETREGSET）已逾期、M4（GDB 全链路）12/10 临近。新对话先把“进度抢救”放在“学习复盘”前面。
+> **重要**：12/15，距 12/20 只剩 5 天。P1-2/P1-4、GETREGSET、FPU 都合了；
+> 没合的是 P1-3（`feat/p1-invariants`），以及 P3 的几支。M4（GDB 端到端）还没有证据。
 
 ---
 
@@ -120,13 +126,12 @@ VS Code (WSL) --commit--> GitHub origin --PR--> main
 
 | 角色 | 谁 | 任务 | 现状 |
 |---|---|---|---|
-| P1 内核主干 | `qingqiu-cmd`（用户本人） | ATTACH/DETACH/状态机/SEIZE/kselftest | P1-1 ✅；P1-2 ✅（#8）；P1-4 ✅（#14）；12/15 接手 P2-1/2/3（GETREGSET+FPU） |
-| P2 寄存器翻译 | 待确认 | GETREGSET/SETREGSET/FPU | 仓库无提交 |
-| P3 工具与证据 | 待确认 | 测试/工具/Demo/文档 | 仓库无提交 |
+| P1 内核主干 | `qingqiu-cmd`（用户本人） | ATTACH/DETACH/状态机/SEIZE/kselftest | P1-1 ✅；P1-2 ✅（#8）；P1-4 ✅（#14）；P1-3 待合；12/15 接手 P2，GETREGSET（#15）/FPU（#16）已合 |
+| P2 寄存器翻译 | 待确认 | GETREGSET/SETREGSET/FPU | 12/08 后没有新提交；12/15 由 P1 接手完成 |
+| P3 工具与证据 | 待确认 | 测试/工具/Demo/文档 | 分支 `docs/p3-*`、`feat/p3-W1D2strace`（只把 strace 加进 initramfs），未合 |
 
 - GitHub Collaborators 已加；比赛 GitLab 只有队长 1 个 Member（决定不加人）。
-- **新对话要问用户**：P2/P3 这 8 天有没有实际进展？如果没有，
-  13 天里必须重新分配或砍范围。
+- P2/P3 的实际进展以远端分支为准，不看文档。
 
 ---
 
@@ -371,7 +376,7 @@ git branch -d feat/p1-detach
 
 ## 9. 工作方式（用户的学习目标）
 
-用户想要的是：**能独立设计模块，而不是等 AI 给清单。**
+我想要的是：**能独立设计模块，而不是等 AI 给清单。**
 
 ### 固定 5 问（每个新功能先填）
 
@@ -389,7 +394,7 @@ git branch -d feat/p1-detach
 
 ### 协作规则
 
-- 不要一上来给完整实现；先让用户填 5 问表。
+- 不要一上来给完整实现；先让我填 5 问表。
 - 卡住 15 分钟以上再给伪代码/关键片段。
 - 一次只推进一个文件/接口。
 - 结论标 `file:line`；不确定写“不确定”，不要编 API。
@@ -416,15 +421,14 @@ git branch -d feat/p1-detach
 
 ## 10. 进度抢救建议（新对话先和用户确认）
 
-只剩 13 天，**不能再按原计划慢慢来**。建议顺序：
+12/15，距 12/20 只剩 5 天。建议顺序：
 
-1. **今天/明天**：确认 P2/P3 是否有进展；没有就重排。
-2. **12/08–12/09**：P2 GETREGSET `NT_PRSTATUS`（队员）落地；P1 侧做 P1-4 负向测试。
-3. **12/10–12/11**：GDB attach + 断点/单步/detach；strace `-p` 基础。
-4. **12/12–12/17**：kselftest 尽力、性能、差分、创新负例、设计文档。
-5. **12/18**：代码冻结。
-6. **12/19–12/20**：全量回归 + demo 彩排。
-7. **12/21–12/23**：录屏、README、GitLab 镜像、平台提交。
+1. **12/15**：文风 PR + 合 `feat/p1-invariants`；
+2. **12/16**：GDB 端到端（M4，先解决 GDB 怎么进 guest）；strace `-p`（M5）；
+3. **12/17**：kselftest（M6，尽力）、证据（M7）、设计文档 §4.4/§4.5/§6；
+4. **12/18**：代码冻结；
+5. **12/19–12/20**：全量回归 + demo 彩排；
+6. **12/21–12/23**：录屏、README、GitLab 镜像、平台提交。
 
 **如果落后，砍单顺序**：
 1. 砍创新（只留 A-lite 用户态类型库）；
@@ -436,12 +440,11 @@ git branch -d feat/p1-detach
 
 ## 11. 新对话第一小时做什么
 
-1. 读本文件 + `docs/ptrace-design.md` §4.1 + `journal/p1.md`；
-2. `git log/status` 校验；
-3. 问用户：P2/P3 这 8 天做了什么？容器还在吗？
-4. 做 **15 分钟闭卷复盘**（调用链 + 状态机 + 5 问表），不要 90 分钟；
-5. 进入 **P1-2 DETACH 设计表**（用户先填，AI 只挑错）；
-6. 设计确认后再写代码。
+1. 读本文件 + `docs/team/NOTES_GETREGSET_FPU.md` + `docs/ptrace-design.md` 的 §4.2/§4.3；
+2. `git log/status`、`git worktree list` 校验；
+3. 看 PR #14/#15/#16 的合并状态，`feat/p1-invariants` 有没有合；
+4. 15 分钟闭卷复盘（调用链 + 状态机 + 5 问表），不要 90 分钟；
+5. 下一件事：GDB 端到端（M4）或合 P1-3。
 
 ---
 
@@ -449,15 +452,15 @@ git branch -d feat/p1-detach
 
 ```text
 你是我的星绽（Asterinas）ptrace 项目教练 + 架构师。
-先读 docs/team/HANDOFF.md（2026-12-07 的项目记忆），特别是 §0.1 环境拓扑、
+先读 docs/team/HANDOFF.md（2026-12-15 的项目记忆），特别是 §0.1 环境拓扑、
 §0.2 发现命令、§2 当前状态、§7 构建环境、§8 提交链路。
-再跑 pwd / git remote -v / git log --oneline -8 / git status -sb / docker ps -a 校验，
+再跑 pwd / git remote -v / git log --oneline -8 / git status -sb / git worktree list / docker ps -a 校验，
 不要盲信文档；如果和 HANDOFF 不一致，以仓库为准并告诉我。
 
 项目：在星绽上实现 Linux 兼容的 ptrace，让 GDB/strace 能用；
-比赛 12/20 全部构建完成、12/23 提交完成。当前 12/07（以实际日期为准），距 12/20 约 13 天。
-当前：P1-1 ATTACH 已完成并合并（PR #6，attach_basic 7/7）；
-P1-2 DETACH 未开始，M2/M3 已逾期；P2 GETREGSET、P3 GDB/strace 仓库里没有可见提交。
+比赛 12/20 全部构建完成、12/23 提交完成。当前 12/15（以实际日期为准），距 12/20 约 5 天。
+当前：P1-1/2/4 已合；GETREGSET #15、FPU #16 已合；P1-3 在 feat/p1-invariants 待合；
+GDB 端到端（M4）还没有证据。
 
 我的目标：学会独立设计模块，不是让你代写。
 工作方式：
@@ -467,15 +470,15 @@ P1-2 DETACH 未开始，M2/M3 已逾期；P2 GETREGSET、P3 GDB/strace 仓库里
 3. 你负责挑错、补边界、给最小提示；我写关键代码，你写样板/测试；
 4. 一次只推进一个文件/接口；
 5. 结论标 file:line；不确定就写“不确定”，不要编 API；
-6. kernel/ 不许 unsafe；不绕过 check_alien_access_from；不改测试/blocklist 来“通过”。
+6. kernel/ 不许 unsafe；不绕过 check_alien_access_from / check_ptrace_stopped；
+   不改测试/blocklist 来“通过”。
 7. 回复格式：结论 → 依据（文件:行号）→ 下一步 → 需要我确认的问题；
    涉及权衡时给 2-3 个选项 + 推荐，不要只给一个答案。
 
 现在第一步：
-- 读 HANDOFF、docs/ptrace-design.md §4.1、docs/team/journal/p1.md；
+- 读 HANDOFF、docs/ptrace-design.md §4.3、docs/team/journal/p1.md；
 - 告诉我当前状态，以及按 12/20 截止今天最该做的 3 件事；
-- 然后从 P1-2 DETACH 开始：先让我填 5 问设计表，不要写代码。
-- 先问我：P2/P3 从 11/29 到现在有没有进展？容器还在吗？
+- 下一步优先 GDB 端到端（M4）或者合 P1-3，别先开新功能。
 ```
 
 ---
@@ -485,11 +488,13 @@ P1-2 DETACH 未开始，M2/M3 已逾期；P2 GETREGSET、P3 GDB/strace 仓库里
 | 文件 | 用途 |
 |---|---|
 | `docs/team/HANDOFF.md` | 本文件 |
-| `docs/ptrace-design.md` | 设计文档（§4.1/4.2 已填） |
+| `docs/ptrace-design.md` | 设计文档（§4.1–4.3 已填） |
 | `docs/team/P1_GUIDE.md` | P1 教材（OS 基础、读代码路线） |
 | `docs/team/CODE_TOUR_02.md` | `ptrace/mod.rs` 逐段讲解 |
 | `docs/team/CODE_TOUR_02_SIMPLE.md` / `DEEP_DIVE.md` / `GLOSSARY.md` | 学习笔记 |
-| `docs/team/journal/p1.md` | P1 日志（P1-1/P1-2 详细记录） |
+| `docs/team/journal/p1.md` | P1 日志（P1-1/2/4） |
+| `docs/team/NOTES_GETREGSET_FPU.md` | 12/15 接手 GETREGSET/FPU 的汇总 |
+| `docs/team/experiments/` | iov_len、FPU、attach 的实测 |
 | `docs/team/retro/P1-1.md` | 闭卷复盘工作表 |
 | `docs/team/interfaces.md` | 接口契约/文件所有权 |
 | `docs/team/ONBOARDING.md` / `CHEATSHEET.md` / `git-workflow.md` | 团队流程 |
