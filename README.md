@@ -1,7 +1,7 @@
 <!-- 比赛提交信息：12/23 前把演示视频链接补上 -->
 # 星绽 ptrace（比赛作品）
 
-> 在星绽（Asterinas）上实现 Linux 兼容的 `ptrace`，让 GDB / strace 能调试进程。
+本项目旨在给星绽装一套 ptrace（调试器接口），让 GDB、strace 这样的工具能够接入使用，从而暂停、查看、修改另一个程序。
 
 - **演示视频**：<!-- TODO(12/23): 填入视频链接 -->（12/23 前补）
 - **设计文档**：[docs/ptrace-design.md](docs/ptrace-design.md)
