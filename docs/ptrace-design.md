@@ -68,23 +68,95 @@ capability LSM（uid/gid 或 `CAP_SYS_PTRACE`）→ Yama（scope 0/1/2/3）。
 
 ## 3. 总体设计
 
-> TODO(P1, 12/08)：补一张分层图（mermaid）+ 一张状态机图 + 一张权限矩阵。
+### 3.1 分层
 
-要写清楚：
+```mermaid
+flowchart TD
+    USER["用户态工具（GDB / strace / ptrace-rs）"] --> DISPATCH["sys_ptrace（syscall/ptrace.rs）"]
+    DISPATCH --> STATE["状态层（TraceeStatus / TraceeState）"]
+    STATE --> ABI["x86 ABI（arch/x86/ptrace.rs）"]
+    STATE --> PERM["权限门（capability / Yama）"]
+    STATE --> STOP["停止/唤醒（task.rs、do_ptrace_stop）"]
+    STATE --> MEM["tracee 内存（VmIo）"]
+    ABI --> OSTD["OSTD（UserContext / FpuContext / VmIo）"]
+    STOP --> OSTD
+    MEM --> OSTD
+```
 
-- **分层**：用户态工具 → `sys_ptrace` 分发 → 状态层（`TraceeStatus`）→
-  ABI 层（`arch/x86/ptrace.rs`）→ OSTD（`UserContext` / `VmIo`）。
-- **状态机**：未附着 / 已附着运行 / ptrace-stop（信号停 / 事件停 / syscall 停）/
-  已分离。每条边的合法条件、错误码。
-- **权限**：谁能调试谁（父→子、同 uid 非祖先、root、scope=3）。
-- **锁顺序**：`tracer.tracees` → `tracee.tracee_status`。
+| 层 | 位置 | 作用 |
+|---|---|---|
+| 请求分发 | `syscall/ptrace.rs:26` | 解析 `request/tid/addr/data`，按 `PtraceRequest` 分发 |
+| 状态层 | `ptrace/mod.rs:451` 的 `TraceeStatus`、`:1000` 的 `TraceeState` | tracer 关系、stop 状态、账本、运行/停止切换 |
+| x86 ABI | `arch/x86/ptrace.rs:27` 的 `CUserRegsStruct`、`:62` 的 `from_regs`、`:98` 的 `apply_to` | `user_regs_struct` 与 `UserContext` 互转 |
+| 停止路径 | `thread/task.rs:83`、`ptrace/mod.rs:616` 的 `do_ptrace_stop` | 停在哪里、怎么等唤醒、怎么恢复现场 |
+| 权限 | `process/posix_thread/alien_access.rs:15`、`security/lsm/modules/capability.rs:28`、`yama.rs:42` | capability、Yama scope |
+| 内存 | `vm/vmar/vmar_impls/access_alien.rs:30/55`、`ostd/src/mm/io/mod.rs:70` | 跨进程读写，不碰裸指针 |
+
+### 3.2 状态机
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Attached: ATTACH 过权限门，登记 tracees，发 SIGSTOP
+    Attached --> Stopped: SIGSTOP / 事件 / syscall 进入 do_ptrace_stop
+    Attached --> Detached: tracer 退出 / clear_tracees
+    Attached --> Exited: tracee 退出
+    Stopped --> Attached: CONT / SYSCALL / SINGLESTEP
+    Stopped --> Detached: DETACH（必须停着）
+    Stopped --> Exited: SIGKILL 打断或 tracee 退出
+    Detached --> [*]
+    Exited --> [*]
+```
+
+状态和字段（`ptrace/mod.rs:451` / `:1000`）：
+
+- **Idle**：`tracee_status` 还没建立（`Once`），没有 tracer。
+- **Attached**：`tracer` 是 `Some`、`is_stopped=false`；tracee 可以跑。
+- **Stopped**：`is_stopped=true`；`TraceeState.signal` 记录这次 stop 的信号，`event` 记录事件停，`user_context` 等保存现场。
+- **Detached**：`tracer` 清空、`tracees` 表删除、tracee 被唤醒。
+- **Exited**：tracee 退出，tracer 侧清理 `tracees`。
+
+几条边上的条件和错误码：
+
+- `Idle → Attached`：`ATTACH` 先过 `pid_table` 查找、主线程检查、同进程检查、`check_alien_access_from`（capability/Yama）、`set_tracer`（已有人 trace → EPERM）；不满足分别返回 `ESRCH/EOPNOTSUPP/EPERM`（§4.5）。
+- `Attached → Stopped` 不是由 `wait` 触发的：停是 `SIGSTOP`/事件/syscall 进入信号投递路径后由 `do_ptrace_stop` 做的；`wait` 只是读已经发生的 stop（`ptrace/mod.rs:127`）。
+- `Stopped → Attached`：`CONT/SYSCALL/SINGLESTEP`（`resume`，`ptrace/mod.rs:805`）；不处于 stop 时发这些请求返回 `ESRCH`（`check_ptrace_stopped`）。
+- `Stopped → Detached`：`PTRACE_DETACH`（`ptrace/mod.rs:159`）；没停着返回 `ESRCH`；带信号则注入、不带则清账本（§4.2）。
+- 任何停止都可能被 `SIGKILL` 打断（`do_ptrace_stop` 的 `Interrupted` 分支）：会把现场和 FPU 快照清掉，tracee 直接结束。
+- 不是所有 stop 都来自信号：`PTRACE_O_TRACEFORK` 等会让 `do_ptrace_stop` 记一个 `event`（`TraceeState.event`）；`PTRACE_SYSCALL` 的停由 `is_tracing_syscall` 打开（§4.4）。
+
+锁顺序固定为 **`tracer.tracees` → `tracee.tracee_status`**（`ptrace/mod.rs:336`、`:400`、`:427` 都有注释；`wait` 也只读状态，遵守同一顺序）。
+
+### 3.3 权限矩阵
+
+先过公共门（都在 `do_ptrace_attach`，详见 §4.5）：
+
+- `tid` 不存在 / 已退出 → `ESRCH`；
+- tracer 不是主线程 → `EOPNOTSUPP`；
+- tracer 和 tracee 在同一进程（含 attach 自己）→ `EPERM`；
+- 已经有人 trace → `set_tracer` 返回 `EPERM`。
+
+公共门之后只剩 capability 和 Yama（`check_alien_access_from`，`alien_access.rs:15`）：
+
+| tracer 情形 | capability（同 uid/gid 或 `CAP_SYS_PTRACE`） | Yama scope 0 | scope 1 | scope 2 | scope 3 |
+|---|---|---|---|---|---|
+| 同 uid/gid、祖先（无 CAP） | 通过 | ✅ | ✅ | ❌ | ❌ |
+| 同 uid/gid、非祖先（无 CAP） | 通过 | ✅ | ❌ | ❌ | ❌ |
+| 不同 uid/gid（无 CAP） | ❌ | ❌ | ❌ | ❌ | ❌ |
+| 有 `CAP_SYS_PTRACE`（root） | 通过 | ✅ | ✅ | ✅ | ❌ |
+| 自己 / 同一进程 | 公共门直接拒绝 | ❌ | ❌ | ❌ | ❌ |
+
+- capability 里的“同 uid/gid”要求 real/effective/saved 三组 uid 和 gid 都一致（`security/lsm/modules/capability.rs:59-64`）。
+- scope 0 `Disabled` / 1 `Relational` / 2 `Capability` / 3 `NoAttach` 的判定在 `security/lsm/modules/yama.rs:42-56`；scope 3 即使有 CAP 也拒绝（`:55`）。
+- 其余请求（DETACH/GETREGS/…）不再走 capability/Yama：`get_tracee` 查不到 → `ESRCH`；查得到说明 tracer 已经拥有这个 tracee（“表就是权限”）。
+- 测试覆盖：`negative.c` 的 16/16 与 `nonancestor` 的 7/7 见 §4.5；`scope=3` 不可逆，测试只做跳过、不主动设置。
 
 ---
 
 ## 4. 关键实现
 
 > TODO(P1+P2, 12/15)：每节 1 张图 + 关键代码片段（≤20 行）+ 错误码表。
-> 行号以 2026-12-07 的 `main` 为准（P1-2 合并后）。
+> 行号以当前 `main` 为准（代码会重构，优先看函数名/文件名）。
 
 ### 4.1 ATTACH（P1-1）
 
@@ -436,9 +508,44 @@ ptrace(GETREGSET/SETREGSET, tid, addr=regset, data=&iov)
 
 ### 4.4 SYSCALL 停
 
-- `task.rs` 在 `handle_syscall` 前后各停一次；
-- `orig_rax` 在入口/出口的语义；
-- `PTRACE_O_TRACESYSGOOD` 下的 `SIGTRAP|0x80`。
+#### 停在哪里
+
+`thread/task.rs:83-92` 的用户态返回路径：
+
+```rust
+ReturnReason::UserSyscall => {
+    ctx.thread_local.set_orig_syscall_ret(Some(user_ctx.syscall_ret()));
+    let res = ctx.posix_thread.ptrace_may_stop_on_syscall(&ctx, user_ctx);
+    if !matches!(res, PtraceStopResult::Interrupted) {
+        handle_syscall(&ctx, user_ctx);
+        ctx.posix_thread.ptrace_may_stop_on_syscall(&ctx, user_ctx);
+    }
+}
+```
+
+- 入口停：`handle_syscall` 之前；此时 syscall 号还在 `rax`，`orig_syscall_ret` 刚被记下。
+- 出口停：`handle_syscall` 之后；返回值已经在 `rax`，`orig_syscall_ret` 仍是调用号。
+- 只有 tracer 存在且 `state.is_tracing_syscall` 为真才停（`ptrace/mod.rs:593-610`）；这个标志由上次 `PTRACE_SYSCALL` 置上、`PTRACE_CONT` 清掉（`ptrace/mod.rs:827`）。
+- 两次停之间如果被 `SIGKILL` 打断，走 `do_ptrace_stop` 的 `Interrupted` 分支，不出第二次停。
+
+#### `orig_rax` 与 `rax`
+
+- 进入 syscall 时 `thread_local.orig_syscall_ret = Some(rax)`（`task.rs:85`）；
+- `do_ptrace_stop` 把它复制到 `TraceeState.orig_syscall_ret`（`ptrace/mod.rs:639`）；
+- `GETREGSET`/`GETREGS` 读出的 `orig_rax` 来自这个字段（`ptrace/mod.rs:845`）；`SETREGSET` 修改它（`:866`）；继续时通过 `thread_local` 传递（`:692`）。
+- 所以 entry 停时 `orig_rax` = 调用号、`rax` 仍是用户态调用号；exit 停时 `orig_rax` 仍是调用号、`rax` 是返回值。
+
+#### `PTRACE_O_TRACESYSGOOD`
+
+- `ptrace/util.rs:219-225` 的 `PtraceWaitStatus::from_syscall`：没有这个选项时 `wait` 看到 `SIGTRAP`；打开后是 `SIGTRAP | 0x80`。
+- `siginfo` 的 `si_code` 用同一个值（`util.rs:237-242`），这样 `waitid`/`GETSIGINFO` 也能区分 syscall 停和普通 SIGTRAP。
+- `SIGTRAP` 本身仍然会产生；`TRACESYSGOOD` 只是给 wait status 加 0x80，让 tracer 不用猜。
+
+#### 验证
+
+- `test/initramfs/src/regression/process/ptrace/ptrace.c:476` 的 `ptrace_syscall_stop_wait_continue` 9/9：`TRACEME → SIGSTOP → SETOPTIONS(TRACESYSGOOD) → SYSCALL → 等 SIGTRAP|0x80（entry）→ SYSCALL → 等 SIGTRAP|0x80（exit）→ CONT → 退出`。
+- 整套 `./ptrace/ptrace`：17 个用例、142 条断言全过（12/15）。
+- 已知缺口：`PTRACE_GET_SYSCALL_INFO` 还没有实现；当前 GDB/strace 用的是 `PTRACE_GETREGS(GETREGSET)`/`PTRACE_SYSCALL` 这条路。
 
 ### 4.5 安全门（P1-4）
 
@@ -547,17 +654,30 @@ test_getregset_fpu    summary: 27 tests passed, 0 tests failed
 
 ## 5. Rust / OSTD 安全论证
 
-> TODO(P1, 12/15)。
+> 这一节回答：ptrace 要碰“用户指定地址 + 跨进程内存”，在星绽的 framekernel 里为什么不会变成裸指针/unsafe 问题。
 
-要点：
-
-1. `kernel/` 里 **零 `unsafe`**（用 `grep` 证明）；
-2. 跨进程内存访问全部走 `VmIo`（`read_alien` / `write_alien`），
-   地址由 OSTD 检查，不产生裸指针；
-3. TCB 不变：没有为了 ptrace 往 OSTD 加新 `unsafe`（若加 DR 支持则例外，要单独论证）；
-4. 用户输入（`addr` / `data` / `iov_len`）全部校验，错误返回 `EIO`/`EINVAL`，
-   不允许 panic；
-5. 负向 fuzz：随机地址/长度只返回错误，不 panic。
+1. **`kernel/` 里零 `unsafe`**
+   - `kernel/core/src/lib.rs:8` 有 `#![deny(unsafe_code)]`；
+   - 实测（当前 main）：
+     ```bash
+     grep -rnE '\bunsafe[[:space:]]*\{|\bunsafe[[:space:]]+fn' kernel/ --include=*.rs | wc -l
+     # 0
+     ```
+   - 源码注释里出现的“unsafe”字样不算；`kernel/` 内没有 unsafe 块或 unsafe fn。
+2. **跨进程内存走 `VmIo`，不碰裸指针**
+   - 公共地址读写（iovec、regs 等）由 `CurrentUserSpace` 完成（`kernel/core/src/context.rs:43`；`Context::user_space()` 在 `:35`；`:224` 实现 `VmIo`）；
+   - tracee 的任意地址用 `Vmar::read_alien` / `write_alien`（`kernel/core/src/vm/vmar/vmar_impls/access_alien.rs:30/55`）；入口 `peek_data` / `poke_data`（`ptrace/mod.rs:936/955`）只构造 `VmReader`/`VmWriter`，失败返回 `EIO`（`:951`、`:970`）；
+   - 地址合法性由 `Vmar`/`VmSpace` 检查，ptrace 代码不直接解引用用户地址；`VmIo` trait 在 `ostd/src/mm/io/mod.rs:70`。
+3. **TCB 没有变大**
+   - `unsafe` 仍只在 `ostd/`；本项目的 ptrace 改动只落在 `kernel/core/`，没有往 `ostd/` 加 ptrace 专用的 `unsafe`（`git log --since=2026-11-28 -- ostd` 为空）；
+   - 状态层用的都是安全 API：`Arc`/`Weak`、`Mutex`、`AtomicBool`、`UserContext`、`FpuContext`、`VmIo`。
+4. **用户输入不靠 panic**
+   - `iov_len % 8 != 0` → `EINVAL`（`syscall/ptrace.rs:145`、`:224`）；有效长度取 `min(iov_len, regset_size)`；未知 regset → `EINVAL`；未知 request → `EIO`（`:33-34`）；无效 options → `EINVAL`（`:315`）；
+   - 内存读写失败 → `EIO`（`ptrace/mod.rs:951`、`:970`）；不在 tracee 表里/没停 → `ESRCH`；权限不通过 → `EPERM`；
+   - 内部状态不变量（I1–I5，§4.6）才用 `debug_assert`；用户输入的错误不会走到这些断言。
+5. **负向覆盖与还没做的**
+   - 已覆盖：`negative` 16/16（self-attach、重复 attach、未 trace 的 GETREGS/DETACH、非 tracer 操作），以及非祖先 EPERM 7/7（§4.5）；
+   - 还没做：随机地址/长度的系统 fuzz；`PTRACE_GET_SYSCALL_INFO`、SEIZE/INTERRUPT、clone 家族事件、硬件观察点不在本次范围（§9）。
 
 ---
 
