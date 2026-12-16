@@ -525,7 +525,7 @@ ReturnReason::UserSyscall => {
 
 - 入口停：`handle_syscall` 之前；此时 syscall 号还在 `rax`，`orig_syscall_ret` 刚被记下。
 - 出口停：`handle_syscall` 之后；返回值已经在 `rax`，`orig_syscall_ret` 仍是调用号。
-- 只有 tracer 存在且 `state.is_tracing_syscall` 为真才停（`ptrace/mod.rs:593-610`）；这个标志由上次 `PTRACE_SYSCALL` 置上、`PTRACE_CONT` 清掉（`ptrace/mod.rs:827`）。
+- 只有 tracer 存在且 `state.is_tracing_syscall` 为真才停（`PosixThread::ptrace_may_stop_on_syscall` 在 `ptrace/mod.rs:107`，转到 `TraceeStatus` 的 `:593-610`）；这个标志由上次 `PTRACE_SYSCALL` 置上、`PTRACE_CONT` 清掉（`ptrace/mod.rs:827`）。
 - 两次停之间如果被 `SIGKILL` 打断，走 `do_ptrace_stop` 的 `Interrupted` 分支，不出第二次停。
 
 #### `orig_rax` 与 `rax`
