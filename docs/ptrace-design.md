@@ -768,6 +768,7 @@ Linux 实测 `NT_PRSTATUS` 在 `iov_len=100` 时返回 `EINVAL`，说明仍要�
 ### 结论
 - Linux 三次运行波动：attach 中位数 22.5 µs（20.4–24.1 µs），stop→cont 中位数 30.0 µs（29.7–32.4 µs），PTRACE_SYSCALL 中位数 57.5 µs/syscall（55.8–60.3 µs/syscall）。
 - Asterinas QEMU 只测了 1 次且样本较少（10/50/200），结果分别为 46.6 µs、24.9 µs、41.4 µs/syscall；与 Linux 数量级一致，但环境和样本数不同，绝对值仅作参考。
+- 12/21 复核（同一命令 `perf_bench 10 50 200`）：attach+wait 74.2 µs、stop→cont 63.6 µs、syscall 88.9 µs/syscall。与上表单次值有差异，进一步说明 QEMU 小样本单次采样波动明显；两组结果仍处于同一数量级，绝对值不宜作为严格结论。
 - 复现命令：Linux `/tmp/perf_bench 100 500 2000`（跑 3 次）；Asterinas guest `/test/process/ptrace/perf_bench 10 50 200`。
 
 ---
