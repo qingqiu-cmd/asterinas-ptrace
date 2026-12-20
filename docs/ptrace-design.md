@@ -149,7 +149,7 @@ stateDiagram-v2
 - capability 里的“同 uid/gid”要求 real/effective/saved 三组 uid 和 gid 都一致（`security/lsm/modules/capability.rs:59-64`）。
 - scope 0 `Disabled` / 1 `Relational` / 2 `Capability` / 3 `NoAttach` 的判定在 `security/lsm/modules/yama.rs:42-56`；scope 3 即使有 CAP 也拒绝（`:55`）。
 - 其余请求（DETACH/GETREGS/…）不再走 capability/Yama：`get_tracee` 查不到 → `ESRCH`；查得到说明 tracer 已经拥有这个 tracee（“表就是权限”）。
-- 测试覆盖：`negative.c` 的 16/16 与 `nonancestor` 的 7/7 见 §4.5；`scope=3` 不可逆，测试只做跳过、不主动设置。
+- 测试覆盖：`negative.c` 的 24/24 与 `nonancestor` 的 7/7 见 §4.5；`scope=3` 不可逆，测试只做跳过、不主动设置。
 
 ---
 
@@ -636,7 +636,7 @@ ptrace(ATTACH, tid)
 debug 构建（容器里的 `make kernel` 默认）会在第一次违反时就 panic，方便定位。
 用户输入的错误仍然通过 `Errno::ESRCH / EPERM / EINVAL` 返回，不走断言。
 
-#### 验证（12/15，容器）
+#### 验证（12/15，容器；当时 negative 为 16 项）
 
 ```
 test_negative         summary: 16 tests passed, 0 tests failed
@@ -675,7 +675,7 @@ test_getregset_fpu    summary: 27 tests passed, 0 tests failed
    - 内存读写失败 → `EIO`（`ptrace/mod.rs:951`、`:970`）；不在 tracee 表里/没停 → `ESRCH`；权限不通过 → `EPERM`；
    - 内部状态不变量（I1–I5，§4.6）才用 `debug_assert`；用户输入的错误不会走到这些断言。
 5. **负向覆盖与还没做的**
-   - 已覆盖：`negative` 16/16（self-attach、重复 attach、未 trace 的 GETREGS/DETACH、非 tracer 操作），以及非祖先 EPERM 7/7（§4.5）；
+   - 已覆盖：`negative` 24/24（self-attach、重复 attach、未 trace 的 GETREGS/DETACH、非 tracer 操作，以及 12/20 新增的非主线程 tracer 用例），以及非祖先 EPERM 7/7（§4.5）；
    - 还没做：随机地址/长度的系统 fuzz；`PTRACE_GET_SYSCALL_INFO`、SEIZE/INTERRUPT、clone 家族事件、硬件观察点不在本次范围（§9）。
 
 ---
@@ -748,7 +748,7 @@ Linux 实测 `NT_PRSTATUS` 在 `iov_len=100` 时返回 `EINVAL`，说明仍要�
 
 ---
 
-### 7. 性能
+## 7. 性能
 
 > 数据来源：`docs/team/experiments/perf.md`，测试程序：`test/initramfs/src/regression/process/ptrace/perf_bench.c`。
 > 计时统一使用 `clock_gettime(CLOCK_MONOTONIC)`。Linux 每个指标跑 3 次取中位数；Asterinas 在 QEMU 下因模拟开销大，样本数下调且只跑 1 次。
