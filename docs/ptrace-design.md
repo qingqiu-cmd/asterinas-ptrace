@@ -753,7 +753,7 @@ test_getregset_fpu    summary: 27 tests passed, 0 tests failed
 - **主张**：把 attach/detach 协议编码进 Rust 类型，让“detach 后误用”在编译期不可表达。
 - **机制**：用户态 `ptrace-rs` 的 `DebugSession<Attached>`；`detach(self)` 消耗 self；
   内核侧在 stop/resume/detach 加状态不变量断言。
-- **证据**：`trybuild` 编译失败负例 + 迁移测试 + 状态图。
+- **证据**：`tools/ptrace-rs` 的 `compile_fail` doctest 两个负例（`Attached` 直接 `read_regs`、`Detached` 再 `read_regs`），正例覆盖 attach→wait→read_regs→detach；`cargo test` 全部通过。见 `docs/team/experiments/ptrace_rs.md`。
 - **局限**：内核侧不重写结构，只加断言。
 
 ### 8.2 与 Linux 的差分一致性（C）
@@ -807,4 +807,8 @@ make run_kernel AUTO_TEST=regression
 
 # 5. strace / sctrace demo
 # 见 docs/competition/DEMO_SCRIPT.md
+
+# 6. A-lite 类型状态测试
+cd tools/ptrace-rs && cargo test
+# 期望：1 passed；2 compile_fail doctest passed
 ```
