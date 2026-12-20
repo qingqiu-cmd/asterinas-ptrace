@@ -231,7 +231,7 @@ GitLab → **Settings → General → Visibility, project features, permissions*
 | **工程文件** | 完整工程；源码（有注释，中英文均可）；辅助编译、辅助建立编译环境的文件 | 本仓库 + Docker 镜像 + `Makefile` + `docs/team/ONBOARDING.md` §2 + `docs/ptrace-design.md` §10 | P1 | 12/20 |
 | **设计文档** | 思路过程、各模块设计、实现重点与创新点、功能与性能测试（含与类似项目对比） | `docs/ptrace-design.md`（含 §6 对比、§7 性能、§8 创新） | P1+P2 | 12/22 |
 | **过程性资料** | 各阶段过程文档、开发历史、线上仓库提交记录 | `PROJECT_JOURNAL.md`、`docs/team/journal/*.md`、GitLab commit/PR 记录、`docs/competition/commit-history.txt` | P3 | 12/22 |
-| **演示视频** | 视频，**README 里给出链接** | 5 分钟录屏；`docs/competition/DEMO_SCRIPT.md` | P3 | 12/24 |
+| **演示视频** | 视频，**README 里给出链接** | 约 5 分钟录屏（赛题未规定硬性时长）；`docs/competition/DEMO_SCRIPT.md` | P3 | 12/24 |
 
 ### 3.1 工程文件检查
 
@@ -270,7 +270,7 @@ git log --since=2026-11-28 \
 
 ### 3.4 演示视频检查
 
-- [ ] 时长 ≤ 5 分钟（按平台要求）；
+- [ ] 内部目标约 5 分钟；赛题未规定硬性时长，以演示清晰、完整为准；
 - [ ] 有字幕或旁白；
 - [ ] 演示 GDB attach → 断点 → 单步 → 寄存器 → 内存 → detach；
 - [ ] 演示 strace（或我们的 tracer）跟踪 `openat`；
@@ -305,7 +305,7 @@ git log --since=2026-11-28 \
 
 ---
 
-## 6. 5 分钟视频脚本（模板，12/21 填）
+## 6. Demo 视频脚本（内部目标约 5 分钟；时长非硬性要求，12/21 填）
 
 | 时间 | 内容 | 画面 |
 |---|---|---|
