@@ -40,3 +40,21 @@ PERF_SYSCALL n=2000 baseline_total_ns=148307 traced_total_ns=115225610 stops=400
 PERF_ATTACH n=100 attach_syscall_avg_ns=18992.2 wait_avg_ns=3523.5 attach_plus_wait_avg_ns=22515.7
 PERF_ROUNDTRIP n=500 avg_ns=29992.8
 PERF_SYSCALL n=2000 baseline_total_ns=379877 traced_total_ns=121079531 stops=4001 extra_total_ns=120699654 extra_per_syscall_ns=60349.8 extra_per_stop_ns=30167.4
+
+## 12/21 QEMU 复核
+
+复核命令与 12/20 相同：
+
+```text
+/test/process/ptrace/perf_bench 10 50 200
+```
+
+本次输出：
+
+```text
+PERF_ATTACH n=10 attach_syscall_avg_ns=19812.9 wait_avg_ns=54402.5 attach_plus_wait_avg_ns=74215.4
+PERF_ROUNDTRIP n=50 avg_ns=63553.0
+PERF_SYSCALL n=200 baseline_total_ns=1213202 traced_total_ns=18998879 stops=401 extra_total_ns=17785677 extra_per_syscall_ns=88928.4 extra_per_stop_ns=44353.3
+```
+
+与 12/20 的 QEMU 单次结果（46.6 / 24.9 / 41.4 µs）相比差异明显。QEMU 样本较小且只跑一次，性能数据应视为数量级参考，不作为严格结论。
