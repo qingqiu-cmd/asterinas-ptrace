@@ -52,6 +52,8 @@ if [ "$(uname -m)" = "x86_64" ]; then
     ./ptrace/debugger
     ./ptrace/read_write_regs
     ./ptrace/attach_basic
+    ./ptrace/diff_matrix
+    ./ptrace/perf_bench 10 50 200
     ./ptrace/detach_basic
     ./ptrace/negative
     ./ptrace/getregset_basic

@@ -8,6 +8,8 @@ EXTRA_C_FLAGS := -no-pie
 ifneq ($(HOST_PLATFORM), x86_64-linux)
 C_OBJS_FILTER += \
 	attach_basic \
+	diff_matrix \
+    perf_bench \
 	detach_basic \
 	getregset_basic \
 	getregset_fpu \
