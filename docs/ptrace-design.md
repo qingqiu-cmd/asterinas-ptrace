@@ -586,8 +586,7 @@ ptrace(ATTACH, tid)
 
 #### 已知缺口
 
-1. **非主线程 tracer（EOPNOTSUPP）**：`ptrace/` 测试目录目前只链接 `-no-pie`，
-   没有 `-pthread`；要测需要先决定是否给该目录加 pthread 链接。
+1. **非主线程 tracer (EOPNOTSUPP)**：已由 `test/initramfs/src/regression/process/ptrace/negative.c` 中的非主线程 attach 用例覆盖；`ptrace/Makefile` 已增加 `-lpthread`，在 Asterinas guest 中 `test_negative` 为 24/24 通过。
 2. **scope=3 的拒绝行为**：`YamaScope::NoAttach` 一旦设置不可降回（`yama.rs:88-99`），
    会污染同一进程后续的测试，所以只做跳过、不主动设置。
 

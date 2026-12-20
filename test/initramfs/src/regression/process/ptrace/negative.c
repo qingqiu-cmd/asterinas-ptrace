@@ -8,6 +8,7 @@
 #include <sys/user.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <pthread.h>
 
 #include "../../common/test.h"
 #include "../../common/yama_ptrace_scope.h"
@@ -20,14 +21,29 @@
  * relation behind, which the follow-up DETACH / GETREGS checks verify.
  *
  * Known gaps (tracked in docs/ptrace-design.md §4.5):
- *  - "tracer is not the main thread" (EOPNOTSUPP) needs pthreads; this test
- *    directory does not link pthreads yet.
+ * - "tracer is not the main thread" (EOPNOTSUPP) is covered by the
+ *   non-main-thread attach case at the end of this test.
  *
  * The "attach by a non-ancestor process" case is covered by
  * `nonancestor_attach_eperm` below: both the target and the tracer drop to
  * uid/gid 1000, so the capability gate allows the access and Yama scope 1 has
  * to reject it.
  */
+struct non_main_tracer_args {
+    pid_t target;
+    long ret;
+    int err;
+};
+
+static void *non_main_tracer_thread(void *arg)
+{
+    struct non_main_tracer_args *args = arg;
+    errno = 0;
+    args->ret = ptrace(PTRACE_ATTACH, args->target, 0, 0);
+    args->err = errno;
+    return NULL;
+}
+
 FN_TEST(negative)
 {
 	SKIP_TEST_IF(read_yama_scope() == YAMA_SCOPE_NO_ATTACH);
@@ -96,6 +112,40 @@ FN_TEST(negative)
 	TEST_SUCC(kill(pid, SIGKILL));
 	TEST_RES(waitpid(pid, &status, 0), _ret == pid && WIFSIGNALED(status) &&
 						   WTERMSIG(status) == SIGKILL);
+						       // Attaching from a non-main thread must be rejected with EOPNOTSUPP.
+    int tracer_pipe[2];
+    TEST_SUCC(pipe(tracer_pipe));
+    pid_t target_pid = TEST_SUCC(fork());
+    if (target_pid == 0) {
+        close(tracer_pipe[0]);
+        char c = 'R';
+        if (write(tracer_pipe[1], &c, 1) != 1) {
+            _exit(1);
+        }
+        close(tracer_pipe[1]);
+        for (;;) {
+            pause();
+        }
+    }
+    close(tracer_pipe[1]);
+    char c;
+    TEST_RES(read(tracer_pipe[0], &c, 1), _ret == 1);
+    close(tracer_pipe[0]);
+
+    struct non_main_tracer_args args = {
+        .target = target_pid,
+        .ret = 0,
+        .err = 0,
+    };
+    pthread_t thread;
+    TEST_SUCC(pthread_create(&thread, NULL, non_main_tracer_thread, &args));
+    TEST_SUCC(pthread_join(thread, NULL));
+    TEST_RES(args.ret, _ret == -1 && args.err == EOPNOTSUPP);
+
+    TEST_SUCC(kill(target_pid, SIGKILL));
+    TEST_RES(waitpid(target_pid, &status, 0),
+             _ret == target_pid && WIFSIGNALED(status) &&
+                 WTERMSIG(status) == SIGKILL);
 }
 END_TEST()
 
