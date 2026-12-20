@@ -25,3 +25,9 @@ test ... compile fail ... ok
 test ... compile fail ... ok
 test result: ok. 2 passed; 0 failed
 
+## 当前边界（12/20 复核）
+
+- 本提交是类型状态原型：`attach()` / `wait()` / `read_regs()` / `detach()` 只构造状态和返回占位值，尚未调用真实 ptrace 系统调用；
+- `cont`、`single_step` 尚未实现；
+- 编译失败负例由 `compile_fail` doctest 提供，尚未接入 trybuild；
+- 后续：将上述操作接入真实 ptrace，并保留现有类型约束测试。

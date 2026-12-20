@@ -1,8 +1,10 @@
-//! Type-safe wrapper around ptrace for Asterinas/Linux.
+//! Type-state prototype for ptrace debugging sessions.
 //!
 //! This crate uses the typestate pattern to encode the debug session state
 //! in the type system. Invalid transitions (e.g. reading registers after
-//! detach) fail at compile time.
+//! detach) fail at compile time. The ptrace syscalls themselves are not
+//! implemented yet; see `docs/team/experiments/ptrace_rs.md` for the current
+//! boundary.
 
 use std::marker::PhantomData;
 

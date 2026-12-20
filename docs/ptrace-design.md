@@ -753,8 +753,8 @@ test_getregset_fpu    summary: 27 tests passed, 0 tests failed
 - **主张**：把 attach/detach 协议编码进 Rust 类型，让“detach 后误用”在编译期不可表达。
 - **机制**：用户态 `ptrace-rs` 的 `DebugSession<Attached>`；`detach(self)` 消耗 self；
   内核侧在 stop/resume/detach 加状态不变量断言。
-- **证据**：`tools/ptrace-rs` 的 `compile_fail` doctest 两个负例（`Attached` 直接 `read_regs`、`Detached` 再 `read_regs`），正例覆盖 attach→wait→read_regs→detach；`cargo test` 全部通过。见 `docs/team/experiments/ptrace_rs.md`。
-- **局限**：内核侧不重写结构，只加断言。
+- **证据**：`tools/ptrace-rs` 的 `compile_fail` doctest 两个负例（`Attached` 直接 `read_regs`、`Detached` 再 `read_regs`），类型层正例覆盖 attach→wait→read_regs→detach；`cargo test` 全部通过。见 `docs/team/experiments/ptrace_rs.md`。
+- **局限**：内核侧不重写结构，只加断言；当前 A-lite 是类型状态原型，`attach`、`wait`、`read_regs`、`detach` 尚未调用真实 ptrace 系统调用，`cont`、`single_step` 尚未实现；trybuild 也暂以 `compile_fail` doctest 代替。后续继续补齐。
 
 ### 8.2 与 Linux 的差分一致性（C）
 
