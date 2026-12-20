@@ -2,7 +2,7 @@
 
 所谓 ptrace，是指内核向调试器提供的一组进程跟踪接口。本作品在星绽（Asterinas）内核上实现并验证这一机制，使 GDB、strace 等真实调试工具能够在 guest 中暂停目标进程、读取寄存器、设置断点并观察系统调用，以便对调试对象进行观察与修改。
 
-- **演示视频**：<!-- TODO(12/24): 填入视频链接 -->（12/24 前补）
+- **演示视频**：<https://www.bilibili.com/video/BV1s5UszSEfK/>
 - **设计文档**：[docs/ptrace-design.md](docs/ptrace-design.md)
 - **加入/复现手册**：[docs/team/ONBOARDING.md](docs/team/ONBOARDING.md)
 - **比赛提交清单**：[docs/competition/SUBMISSION.md](docs/competition/SUBMISSION.md)
