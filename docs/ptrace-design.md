@@ -149,7 +149,7 @@ stateDiagram-v2
 - capability 里的“同 uid/gid”要求 real/effective/saved 三组 uid 和 gid 都一致（`security/lsm/modules/capability.rs:59-64`）。
 - scope 0 `Disabled` / 1 `Relational` / 2 `Capability` / 3 `NoAttach` 的判定在 `security/lsm/modules/yama.rs:42-56`；scope 3 即使有 CAP 也拒绝（`:55`）。
 - 其余请求（DETACH/GETREGS/…）不再走 capability/Yama：`get_tracee` 查不到 → `ESRCH`；查得到说明 tracer 已经拥有这个 tracee（“表就是权限”）。
-- 测试覆盖：`negative.c` 的 16/16 与 `nonancestor` 的 7/7 见 §4.5；`scope=3` 不可逆，测试只做跳过、不主动设置。
+- 测试覆盖：`negative.c` 的 24/24 与 `nonancestor` 的 7/7 见 §4.5；`scope=3` 不可逆，测试只做跳过、不主动设置。
 
 ---
 
@@ -586,8 +586,7 @@ ptrace(ATTACH, tid)
 
 #### 已知缺口
 
-1. **非主线程 tracer（EOPNOTSUPP）**：`ptrace/` 测试目录目前只链接 `-no-pie`，
-   没有 `-pthread`；要测需要先决定是否给该目录加 pthread 链接。
+1. **非主线程 tracer (EOPNOTSUPP)**：已由 `test/initramfs/src/regression/process/ptrace/negative.c` 中的非主线程 attach 用例覆盖；`ptrace/Makefile` 已增加 `-lpthread`，在 Asterinas guest 中 `test_negative` 为 24/24 通过。
 2. **scope=3 的拒绝行为**：`YamaScope::NoAttach` 一旦设置不可降回（`yama.rs:88-99`），
    会污染同一进程后续的测试，所以只做跳过、不主动设置。
 
@@ -637,7 +636,7 @@ ptrace(ATTACH, tid)
 debug 构建（容器里的 `make kernel` 默认）会在第一次违反时就 panic，方便定位。
 用户输入的错误仍然通过 `Errno::ESRCH / EPERM / EINVAL` 返回，不走断言。
 
-#### 验证（12/15，容器）
+#### 验证（12/15，容器；当时 negative 为 16 项）
 
 ```
 test_negative         summary: 16 tests passed, 0 tests failed
@@ -676,7 +675,7 @@ test_getregset_fpu    summary: 27 tests passed, 0 tests failed
    - 内存读写失败 → `EIO`（`ptrace/mod.rs:951`、`:970`）；不在 tracee 表里/没停 → `ESRCH`；权限不通过 → `EPERM`；
    - 内部状态不变量（I1–I5，§4.6）才用 `debug_assert`；用户输入的错误不会走到这些断言。
 5. **负向覆盖与还没做的**
-   - 已覆盖：`negative` 16/16（self-attach、重复 attach、未 trace 的 GETREGS/DETACH、非 tracer 操作），以及非祖先 EPERM 7/7（§4.5）；
+   - 已覆盖：`negative` 24/24（self-attach、重复 attach、未 trace 的 GETREGS/DETACH、非 tracer 操作，以及 12/20 新增的非主线程 tracer 用例），以及非祖先 EPERM 7/7（§4.5）；
    - 还没做：随机地址/长度的系统 fuzz；`PTRACE_GET_SYSCALL_INFO`、SEIZE/INTERRUPT、clone 家族事件、硬件观察点不在本次范围（§9）。
 
 ---
@@ -713,8 +712,28 @@ test_getregset_fpu    summary: 27 tests passed, 0 tests failed
 
 ### 6.3 与 Linux 的差分
 
-同一段 C 程序在 Linux 和星绽各跑一遍，比较
-`{request, ret, errno, wait status}`；差异分三类：真 bug / 已知差异 / 语义取舍。
+实验程序：`test/initramfs/src/regression/process/ptrace/diff_matrix.c`。同一段 C 程序分别在 Linux 对照组（Docker 容器，宿主机 WSL2）和 Asterinas（QEMU）中运行，比较 `{request, ret, errno, wait status}`。原始输出与环境见 `docs/team/experiments/diff_matrix.md`。
+
+| 场景 | 输入 | Linux | 星绽 | 是否一致 |
+|---|---|---|---|---|
+| A attach 自己 | `PTRACE_ATTACH(getpid())` | ret=-1, errno=1 (EPERM) | ret=-1, errno=1 (EPERM) | 一致 |
+| B 重复 attach 已跟踪进程 | 同一 tracer 第二次 attach | 第一次 ret=0；第二次 ret=-1, errno=1 (EPERM) | 第一次 ret=0；第二次 ret=-1, errno=1 (EPERM) | 一致 |
+| C attach 不存在的 tid | 已退出子进程的 pid | ret=-1, errno=3 (ESRCH) | ret=-1, errno=3 (ESRCH) | 一致 |
+| D detach 未被跟踪进程 | 未 attach 的 pause 子进程 | ret=-1, errno=3 (ESRCH) | ret=-1, errno=3 (ESRCH) | 一致 |
+| E GETREGSET `iov_len=100` | `NT_PRSTATUS` | ret=-1, errno=22 (EINVAL)，iov_len 保持 100 | ret=-1, errno=22 (EINVAL)，iov_len 保持 100 | 一致 |
+| E GETREGSET `iov_len=8` | `NT_PRSTATUS` | ret=0，iov_len 写回 8 | ret=0，iov_len 写回 8 | 一致 |
+| E GETREGSET `iov_len=104` | `NT_PRSTATUS` | ret=0，iov_len 写回 104 | ret=0，iov_len 写回 104 | 一致 |
+
+**差异分类：**
+- **真 bug**：无。7 个对比点在 Linux 与星绽上返回值、errno、iov_len 全部一致。
+- **已知差异**：无。
+- **语义取舍**：无。
+
+**补充发现（以实测为准）：**
+Linux 实测 `NT_PRSTATUS` 在 `iov_len=100` 时返回 `EINVAL`，说明仍要求 `iov_len` 为 8 字节的倍数；这与手册 §2.2 中“Linux 不做对齐要求、100 会成功”的描述不一致。差分文档以真实 Linux 输出为准，因此星绽保留 `iov_len % 8` 的对齐检查是正确的。
+
+**回归测试：**
+在 Asterinas guest 中同时验证了 P1 已有测试：`attach_basic` 7/7 通过，`detach_basic` 35/35 通过，未发现回归。
 
 ### 6.4 与类似项目对比
 
@@ -731,15 +750,25 @@ test_getregset_fpu    summary: 27 tests passed, 0 tests failed
 
 ## 7. 性能
 
-> TODO(P3, 12/18)。至少 3 个指标，每个写清方法、样本数、环境。
+> 数据来源：`docs/team/experiments/perf.md`，测试程序：`test/initramfs/src/regression/process/ptrace/perf_bench.c`。
+> 计时统一使用 `clock_gettime(CLOCK_MONOTONIC)`。Linux 每个指标跑 3 次取中位数；Asterinas 在 QEMU 下因模拟开销大，样本数下调且只跑 1 次。
 
-| 指标 | 方法 | 星绽 | Linux | 说明 |
+### 环境
+- **Linux 对照组**：Docker 容器（`osdk-dev` 镜像），宿主机 WSL2；`uname -a`: `Linux pp 6.18.58.1-microsoft-standard-WSL2 ... x86_64 x86_64 x86_64 GNU/Linux`；CPU：13th Gen Intel(R) Core(TM) i9-13980HX，32 CPUs；`yama ptrace_scope=1`。
+- **Asterinas (QEMU)**：`make run_kernel ENABLE_REGRESSION_TEST=true`；QEMU x86_64 guest。
+
+### 指标与结果
+
+| 指标 | 方法 | 星绽 (QEMU) | Linux | 说明 |
 |---|---|---|---|---|
-| attach 延迟 | `clock_gettime` 前后差，100 次取中位数 | TODO | TODO | 受调度影响，注明环境 |
-| stop→cont 往返 | tracee `raise(SIGSTOP)` 后 `waitpid` + `CONT` | TODO | TODO | |
-| 每次 syscall 跟踪开销 | `PTRACE_SYSCALL` 跟踪 N 次 `getppid` | TODO | TODO | |
+| attach 延迟 | `clock_gettime` 包裹 `PTRACE_ATTACH` + `waitpid`，再 kill 清理 | 46.6 µs（N=10，跑 1 次） | 22.5 µs（N=100，跑 3 次取中位数） | Linux 3 次范围 20.4–24.1 µs；受调度影响，注明环境；QEMU 样本下调 |
+| stop→cont 往返 | tracee `raise(SIGSTOP)`，父进程 `PTRACE_CONT` + `waitpid` 计时 | 24.9 µs（N=50，跑 1 次） | 30.0 µs（N=500，跑 3 次取中位数） | Linux 3 次范围 29.7–32.4 µs |
+| 每次 syscall 跟踪开销 | `PTRACE_SYSCALL` 跟踪 N 次 `getpid`，对比无 tracer 基线；每次 syscall 有 entry+exit 两次 stop | 41.4 µs/syscall（20.7 µs/stop；N=200，跑 1 次） | 57.5 µs/syscall（28.8 µs/stop；N=2000，跑 3 次取中位数） | Linux 3 次范围 55.8–60.3 µs/syscall |
 
-> 结论要写“在什么环境下、测了多少次、方差多大”，不要只给一个数。
+### 结论
+- Linux 三次运行波动：attach 中位数 22.5 µs（20.4–24.1 µs），stop→cont 中位数 30.0 µs（29.7–32.4 µs），PTRACE_SYSCALL 中位数 57.5 µs/syscall（55.8–60.3 µs/syscall）。
+- Asterinas QEMU 只测了 1 次且样本较少（10/50/200），结果分别为 46.6 µs、24.9 µs、41.4 µs/syscall；与 Linux 数量级一致，但环境和样本数不同，绝对值仅作参考。
+- 复现命令：Linux `/tmp/perf_bench 100 500 2000`（跑 3 次）；Asterinas guest `/test/process/ptrace/perf_bench 10 50 200`。
 
 ---
 
