@@ -1,23 +1,22 @@
-<!-- 比赛提交信息：12/24 前把演示视频链接补上 -->
 # 星绽 ptrace（比赛作品）
 
-本项目旨在给星绽装一套 ptrace（调试器接口），让 GDB、strace 这样的工具能够接入使用，从而暂停、查看、修改另一个程序。
+所谓 ptrace，是指内核向调试器提供的一组进程跟踪接口。本作品在星绽（Asterinas）内核上实现并验证这一机制，使 GDB、strace 等真实调试工具能够在 guest 中暂停目标进程、读取寄存器、设置断点并观察系统调用，以便对调试对象进行观察与修改。
 
 - **演示视频**：<!-- TODO(12/24): 填入视频链接 -->（12/24 前补）
 - **设计文档**：[docs/ptrace-design.md](docs/ptrace-design.md)
 - **加入/复现手册**：[docs/team/ONBOARDING.md](docs/team/ONBOARDING.md)
 - **比赛提交清单**：[docs/competition/SUBMISSION.md](docs/competition/SUBMISSION.md)
 
-**参赛信息**：项目名称 `TODO（XX-Y）` ｜ 选题方向 `TODO` ｜ 队伍 `CAS大法好队`（队伍 ID `TODO`）｜ 高校 `TODO`
+**参赛信息**：项目名称 `asterinasptrace-hfut` ｜ 选题方向 `面向Rust OS的进程调试能力构建` ｜ 队伍 `CAS大法好队`（队伍 ID `T2026193599912773`）｜ 高校 `hfut`
 
 ## 创新点与我们的不同
 
-本项目不把“实现更多 ptrace request”当作唯一目标，验收标准是**真实 GDB/strace 能在 guest 里使用**。
+本作品不以“实现更多 ptrace request”作为唯一目标，而以“真实 GDB 与 strace 能否在 guest 中工作”作为验收标准。其创新之处不在于接口数量的简单增加，而在于使调试工具能够在星绽上完成实际工作，并以可检查的证据加以说明。
 
-1. **真实工具验收（已落地）**：guest 内 GDB 17.2 完成 attach → `break bump` → `continue` → `info registers` → `stepi` → `detach`；strace 7.1 能 `-p` 跟踪系统调用，`strace -e trace=openat` 能看到 `openat`。不是只跑单测，也不是用 QEMU gdbstub 代替。
-2. **状态机不变量 + 负向测试（已落地）**：把 stop/resume/detach/wait 的非法组合写成 `debug_assert`（I1–I5），配 16/16 负向用例（含非祖先 EPERM 7/7）和 17 个用例、142 条断言的 ptrace 套件。
-3. **类型状态化的用户态调试库 A-lite（计划中）**：用 `ptrace-rs` 把 attach/stop/detach 阶段编码进 Rust 类型，配 `trybuild` 编译失败负例。
-4. **与 Linux 的差分 + 性能（计划中）**：同一份测试在 Linux/星绽比较，并给出 attach 延迟等指标，避免“只在我这里能跑”。
+1. **真实工具验收（已落地）**：在 guest 内，GDB 17.2 已完成 attach → `break bump` → `continue` → `info registers` → `stepi` → `detach` 等操作；strace 7.1 能够以 `-p` 跟踪系统调用，并可通过 `strace -e trace=openat` 观察到 `openat`。本作品并不以仅运行单元测试或使用 QEMU gdbstub 作为验证手段。
+2. **状态机不变量与负向测试（已落地）**：将 stop、resume、detach、wait 的非法组合写成 `debug_assert`（I1–I5），并配置 16/16 负向用例（含非祖先 EPERM 7/7）以及包含 17 个用例、142 条断言的 ptrace 测试套件。
+3. **类型状态化的用户态调试库 A-lite（计划中）**：以 `ptrace-rs` 将 attach、stop、detach 等阶段编码进 Rust 类型，并配置 `trybuild` 编译失败负例。
+4. **与 Linux 的差分及性能比较（计划中）**：以同一份测试在 Linux 与星绽上分别运行，比较两者结果，并给出 attach 延迟等指标，以避免“只在本实现中能够运行”的判断。
 
 完整论证见 [docs/ptrace-design.md](docs/ptrace-design.md) 的“创新点”一节。
 
