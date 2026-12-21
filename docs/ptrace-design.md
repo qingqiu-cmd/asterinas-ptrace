@@ -905,3 +905,13 @@ sctrace book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-direc
 复现过程中，如果全量回归在 exfat 挂载处返回 `EINVAL`，应先检查生成物 `test/initramfs/build/exfat.img` 是否为有效的 exFAT 镜像；该文件是构建生成的测试数据镜像，不属于内核源码。当前验证中，重新生成该镜像后全量回归可以通过。
 
 以上步骤覆盖了构建、全量回归、GDB/strace 演示、A-lite 测试、guest 内帮助和工具链闭环。工具链细节见 `docs/team/experiments/toolchain_loop.md`，设计说明见本文前面的各节。
+
+---
+
+## 11. AI 工具使用说明
+
+本作品在开发过程中使用 DSH（DeepSeek Harness）和 GPT（OpenAI ChatGPT）作为辅助工具。P1 主要使用 DSH 进行源码检索、上下文确认、方案可行性讨论、代码逻辑检查与测试回环分析；P2、P3 主要使用 GPT 辅助接口理解、实验设计、工具链分析与文档检查。
+
+AI 工具的作用限于提供问题清单、语义解释候选、检查清单和文档结构建议。最终采用的设计、内核代码、测试程序、实验数据和文档均由团队成员在小组讨论、源码核对及实际验证之后确认；AI 输出不作为最终实验证据。
+
+典型交互场景包括：项目范围与职责划分、ATTACH 状态确认、权限与负向测试、GETREGSET/FPU 布局、GDB/strace 停止语义、锁顺序检查、差分与性能实验、A-lite 类型状态、工具链分析和全量回归排障。各场景的询问重点、AI 帮助、团队决策与验证证据见 [docs/ai-usage.md](ai-usage.md)。
