@@ -736,9 +736,9 @@ CONFORMANCE_TEST_SELECTOR=x86:ptrace_syscall_64 \
 | **Linux 6.x** | 完整 | C，unsafe | capability + Yama | 语义基线；本作品只覆盖 GDB/strace 所需子集 |
 | **gVisor** | 部分（用户态内核） | Go | 自有 | 其 ptrace 测试可作为 ABI 参考 |
 | **星绽 0.19.0 基线** | 16 个 request | Rust safe kernel | capability + Yama | 缺少 ATTACH、GETREGSET 等 |
-| **本项目** | GDB/strace 所需最小集合 | Rust safe kernel + 类型安全用户态原型 | 复用 capability + Yama，并配有负向测试 | 见第 8 节 |
+| **本项目** | GDB/strace 所需最小集合 | Rust safe kernel + 类型安全用户态调试库 | 复用 capability + Yama，并配有负向测试 | 见第 8 节 |
 
-与 Linux 相比，本作品的覆盖范围有意收窄，但保留了 GDB、strace 所需的请求集合；与 gVisor 这类用户态内核相比，本作品在 Rust safe kernel 的边界内复用现有安全门，并把类型状态的约束引入用户态调试库。需要说明的是，类型状态部分目前仍是原型，其范围见 §8.1。
+与 Linux 相比，本作品的覆盖范围有意收窄，但保留了 GDB、strace 所需的请求集合；与 gVisor 这类用户态内核相比，本作品在 Rust safe kernel 的边界内复用现有安全门，并把类型状态的约束引入用户态调试库。类型状态调试库已经接入真实 ptrace 调用，其范围和限制见 §8.1。
 
 ### 6.5 小结
 
@@ -787,11 +787,11 @@ Asterinas QEMU 只测了 1 次且样本较少（10/50/200），结果分别为 4
 
 **主张**：把 attach/detach 协议编码进 Rust 类型，使“detach 后误用”在编译期不可表达。
 
-**机制**：用户态 `ptrace-rs` 定义 `DebugSession<Attached>`、`DebugSession<Waiting>`、`DebugSession<Detached>` 等状态，其中 `detach(self)` 消耗 `self`。内核侧则在 stop、resume、detach 路径上加入状态不变量断言。
+**机制**：用户态 `ptrace-rs`（`tools/ptrace-rs`）以 `DebugSession<Attached>`、`DebugSession<Waiting>`、`DebugSession<Detached>` 表示会话阶段，其中 `detach(self)` 消耗 `self`；库通过真实的 `PTRACE_ATTACH`、`waitpid`、`PTRACE_GETREGS`、`PTRACE_SINGLESTEP`、`PTRACE_CONT` 与 `PTRACE_DETACH` 操作系统调用。内核侧则在 stop、resume、detach 路径上加入状态不变量断言。
 
-**证据**：`tools/ptrace-rs` 提供了两个 `compile_fail` doctest 负例（`Attached` 直接调用 `read_regs`、`Detached` 再次调用 `read_regs`），类型层正例覆盖 attach→wait→read_regs→detach；`cargo test` 全部通过。详见 `docs/team/experiments/ptrace_rs.md`。
+**证据**：`cargo test` 的两个真实子进程测试分别覆盖 attach→wait→read_regs→single_step→detach 和 attach→wait→continue_→detach，并打印真实 PID 与非零 RIP；两个 `compile_fail` doctest 分别验证 `Attached` 与 `Detached` 不能调用 `read_regs`。测试结果为 2 个单元测试通过、2 个编译失败负例通过。详见 `docs/team/experiments/ptrace_rs.md`。
 
-**局限**：A-lite 目前是类型状态原型，`attach`、`wait`、`read_regs`、`detach` 尚未调用真实 ptrace 系统调用，`cont`、`single_step` 尚未实现；`trybuild` 也暂以 `compile_fail` doctest 代替。内核侧不重写原有结构，只加入断言。后续将继续补齐真实调用。
+**局限**：A-lite 只面向 x86-64 Linux 用户态，覆盖 attach、wait、寄存器读取、单步、continue 与 detach；不覆盖 SEIZE、INTERRUPT、clone 事件、硬件观察点、信号传递和 32 位用户态。负例由 `compile_fail` doctest 提供，尚未引入 `trybuild`。内核侧不重写原有结构，只保留断言。
 
 ### 8.2 与 Linux 的差分一致性
 
@@ -825,7 +825,7 @@ sctrace book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-direc
 
 ### 8.4 小结
 
-本作品的创新并不是简单增加请求数量，而是把“类型状态约束”“与 Linux 的差分验证”“真实 GDB/strace 验收”和“工具链闭环”结合起来。其中，真实工具验收、差分验证和工具链闭环已经有可复现证据，类型状态部分仍处于原型阶段。
+本作品的创新并不是简单增加请求数量，而是把“类型状态约束”“与 Linux 的差分验证”“真实 GDB/strace 验收”和“工具链闭环”结合起来。其中，真实工具验收、差分验证和工具链闭环已经有可复现证据，类型状态调试库也已接入真实调用。
 
 ---
 
@@ -838,10 +838,10 @@ sctrace book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-direc
 - `NT_X86_XSTATE` 的支持还不完整，`SETREGSET` 目前没有对 `xstate_bv` 做完整的合法性校验。
 - 不支持 32 位用户态，只支持使用 `syscall` 指令的 64 位应用。
 - 性能数据只在 QEMU + KVM 环境下测过，尚未覆盖物理机；QEMU 样本数少，单次采样波动明显。
-- A-lite 仍是类型状态原型，尚未调用真实 ptrace，也尚未实现 `cont` 和 `single_step`。
+- A-lite 仅面向 x86-64 Linux，覆盖 attach、wait、寄存器读取、单步、continue 与 detach；尚未覆盖 SEIZE、INTERRUPT、clone 事件、硬件观察点、信号传递和 32 位用户态。
 - 工具链闭环的演示 tracer 只支持单进程和 `openat`，不跟随 fork/clone，也不是完整的 strace。
 
-后续工作可以沿着三个方向展开。其一，补齐 SEIZE/INTERRUPT、GET_SYSCALL_INFO、信号掩码和 FPU 状态校验等接口，使 ptrace 的覆盖范围更完整。其二，把 `is_stopped` 与 `TraceeState` 合并成单一状态枚举，进一步减少状态之间的隐含耦合。其三，在 OSTD 中补充调试寄存器（DR）的保存与恢复，为硬件观察点提供基础；同时完善 A-lite 的真实 ptrace 调用和类型状态测试。
+后续工作可以沿着三个方向展开。其一，补齐 SEIZE/INTERRUPT、GET_SYSCALL_INFO、信号掩码和 FPU 状态校验等接口，使 ptrace 的覆盖范围更完整。其二，把 `is_stopped` 与 `TraceeState` 合并成单一状态枚举，进一步减少状态之间的隐含耦合。其三，在 OSTD 中补充调试寄存器（DR）的保存与恢复，为硬件观察点提供基础；同时扩展 A-lite 的状态约束与接口覆盖。
 
 ---
 
@@ -874,7 +874,7 @@ grep -m1 'openat.*"/etc/hosts"' /tmp/trace.log
 
 # 6. A-lite 类型状态测试
 cd tools/ptrace-rs && cargo test
-# 当前期望：正例通过；两个 compile_fail doctest 通过
+# 当前期望：两个真实子进程正例通过；两个 compile_fail doctest 通过
 
 # 7. guest 内帮助
 ptrace-help --all
