@@ -1,0 +1,7 @@
+error[E0599]: no method named `read_regs` found for struct `DebugSession<Attached>` in the current scope
+ --> tests/ui/attached_cannot_read_regs.rs:5:21
+  |
+5 |     let _ = session.read_regs();
+  |                     ^^^^^^^^^ method not found in `DebugSession<Attached>`
+  |
+  = note: the method was found for `DebugSession<Waiting>`

@@ -1,0 +1,7 @@
+error[E0599]: no method named `read_regs` found for struct `DebugSession<Detached>` in the current scope
+ --> tests/ui/detached_cannot_read_regs.rs:4:21
+  |
+4 |     let _ = session.read_regs();
+  |                     ^^^^^^^^^ method not found in `DebugSession<Detached>`
+  |
+  = note: the method was found for `DebugSession<Waiting>`
