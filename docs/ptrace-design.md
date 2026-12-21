@@ -1,47 +1,30 @@
 # 星绽 ptrace 设计文档
 
-> 状态：**骨架（11/28）**，12/18 前填到 80%，12/22 定稿。
-> 每个小节标了负责人；写完把 `TODO` 删掉。
-> 相关：[现状审计](team/README.md) ｜ [接口契约](team/interfaces.md) ｜ [提交清单](competition/SUBMISSION.md)
+本文档介绍星绽（Asterinas）对 Linux ptrace 机制的实现与验证，按“背景与问题—现状—总体设计—关键实现—安全论证—测试与对比—性能—创新点—局限—复现”的顺序展开。文中代码位置以当前 `main` 为准；代码重构后以函数名和文件名定位。
 
-| 小节 | 负责人 | 截止 |
-|---|---|---|
-| 1 背景 / 2 现状 | P1 | 12/05 |
-| 3 总体设计 | P1 | 12/08 |
-| 4 关键实现 | P1 + P2 | 12/15 |
-| 5 安全论证 | P1 | 12/15 |
-| 6 测试与对比 | P3 | 12/18 |
-| 7 性能 | P3 | 12/18 |
-| 8 创新点 | P1 + P3 | 12/18 |
-| 9 局限 / 10 复现 | P1 + P3 | 12/20 |
+相关文档：[版本库现状审计](team/README.md) ｜ [接口契约](team/interfaces.md) ｜ [比赛提交清单](competition/SUBMISSION.md)
 
 ---
 
 ## 1. 背景与问题
 
-Linux 的调试器（GDB）、系统调用跟踪器（strace）都建立在 `ptrace(2)` 之上。
-`ptrace` 允许一个进程（tracer）在得到内核许可后，暂停另一个进程（tracee）、
-读写它的内存和寄存器、单步执行、在系统调用入口/出口停下来。
+Linux 的调试器 GDB 和系统调用跟踪器 strace 都建立在 `ptrace(2)` 之上。所谓 ptrace，是指内核向调试器提供的一组进程跟踪接口：在得到内核许可之后，一个进程（tracer）可以暂停另一个进程（tracee），读写它的内存和寄存器，令其单步执行，并在系统调用入口或出口停下来。
 
-星绽（Asterinas）是一个用 Rust 写的、Linux ABI 兼容的 framekernel：
-`ostd/` 是唯一允许 `unsafe` 的框架层，`kernel/` 必须是 safe Rust。
-在这种约束下实现 ptrace，有两个值得研究的问题：
+星绽（Asterinas）是用 Rust 编写、兼容 Linux ABI 的 framekernel。它的 `ostd/` 是唯一允许 `unsafe` 的框架层，`kernel/` 必须保持 safe Rust。在这样的约束下实现 ptrace，需要同时回答两个问题。
 
-1. **语义**：ptrace 是一个多状态协议（attach / stop / wait / cont / detach），
-   状态迁移和错误码必须与 Linux 一致，否则 GDB/strace 会用错。
-2. **安全**：ptrace 是内核里少见的“用户指定地址 + 跨进程”访问。
-   在 C 内核里这靠程序员小心；在 framekernel 里，它可以被 OSTD 的安全抽象
-   （`VmIo` / `VmReader` / `VmWriter`）约束住。
+第一是语义一致性。ptrace 是一个多状态协议，attach、stop、wait、cont、detach 之间有严格的迁移关系，返回值和错误码必须与 Linux 一致；否则 GDB、strace 会在错误的时刻等待、恢复或放弃跟踪。实现者不能只让单个请求“能返回”，还必须让整个会话的生命周期与 Linux 对齐。
 
-本项目目标：在星绽上补齐 GDB/strace 所需的最小 ptrace 集合，
-用回归测试、kselftest、与 Linux 的差分测试验证兼容性，
-并给出 Rust/framekernel 下的安全论证与创新点。
+第二是安全边界。ptrace 是内核中少见的“用户指定地址 + 跨进程”访问路径。在 C 内核里，这通常依靠程序员自觉遵守约束；在 framekernel 里，它必须通过 OSTD 提供的安全抽象（`VmIo`、`VmReader`、`VmWriter`）来完成，避免让用户地址进入内核的裸指针路径。
+
+本作品的目标，是在星绽上补齐 GDB、strace 所需的最小 ptrace 集合，用回归测试、kselftest 和与 Linux 的差分测试验证兼容性，并给出 Rust/framekernel 下的安全论证与创新点。
 
 ---
 
 ## 2. 现状与基线审计
 
-**代码位置**：
+### 2.1 代码组织
+
+ptrace 的实现分散在内核的几个层次中。请求先从系统调用入口进入，再由状态层维护 tracer 与 tracee 的关系，x86 架构代码负责寄存器布局，停止路径负责保存和恢复现场，权限判定则复用现有的 capability 与 Yama 机制。各部分的职责如下表所示。
 
 | 层 | 文件 |
 |---|---|
@@ -50,25 +33,25 @@ Linux 的调试器（GDB）、系统调用跟踪器（strace）都建立在 `ptr
 | options/event/wait 编码 | `kernel/core/src/process/posix_thread/ptrace/util.rs` |
 | x86 ABI 映射 | `kernel/core/src/arch/x86/ptrace.rs` |
 
-**已支持（基线）**：TRACEME、PEEK/POKE{TEXT,DATA,USER}、CONT、KILL、
-SINGLESTEP、GETREGS/SETREGS、SYSCALL、SETOPTIONS、GETEVENTMSG、GETSIGINFO；
-EXEC/EXIT 事件停、`PTRACE_O_EXITKILL`、`TracerPid`、wait 侧 ptrace-stop 编码。
+### 2.2 基线能力与本次实现
 
-**缺口**：ATTACH、DETACH、GETREGSET/SETREGSET、SEIZE/INTERRUPT/LISTEN、
-GETSIGMASK/SETSIGMASK、GET_SYSCALL_INFO、FPU 寄存器、硬件观察点（DR）、
-clone 家族事件停。
+星绽 0.19.0 的基线已经支持 TRACEME、PEEK/POKE{TEXT,DATA,USER}、CONT、KILL、SINGLESTEP、GETREGS/SETREGS、SYSCALL、SETOPTIONS、GETEVENTMSG 和 GETSIGINFO，也已经具备 EXEC/EXIT 事件停、`PTRACE_O_EXITKILL`、`TracerPid` 以及 wait 侧的 ptrace-stop 编码。基线审计时，ATTACH、DETACH、GETREGSET/SETREGSET、SEIZE/INTERRUPT/LISTEN、GETSIGMASK/SETSIGMASK、GET_SYSCALL_INFO、FPU 寄存器、硬件观察点（DR）和 clone 家族事件停都还没有实现。
 
-**权限模型**：`PosixThread::check_alien_access_from` →
-capability LSM（uid/gid 或 `CAP_SYS_PTRACE`）→ Yama（scope 0/1/2/3）。
+本作品在基线上补齐了 ATTACH、DETACH、GETREGSET/SETREGSET 以及 NT_PRSTATUS、NT_FPREGSET、NT_X86_XSTATE 所需的寄存器快照与恢复。SEIZE/INTERRUPT/LISTEN、GETSIGMASK/SETSIGMASK、GET_SYSCALL_INFO、硬件观察点和 clone 家族事件停仍不在本次实现范围内，具体边界见第 9 节。
 
-> 详细审计见 [docs/team/README.md](team/README.md) 与
-> [docs/team/interfaces.md](team/interfaces.md)。
+### 2.3 权限模型
+
+权限判定沿用星绽已有的安全门。ATTACH 先经过 `PosixThread::check_alien_access_from`，依次检查 capability LSM（uid/gid 或 `CAP_SYS_PTRACE`）和 Yama（scope 0/1/2/3）；其他请求则依赖 tracer 的 `tracees` 表，表中存在对应关系才允许继续。更完整的审计材料见 [docs/team/README.md](team/README.md) 与 [docs/team/interfaces.md](team/interfaces.md)。
 
 ---
 
 ## 3. 总体设计
 
+本作品把 ptrace 看成一个由请求分发、状态维护、现场保存和权限判定共同组成的协议。请求进入内核以后，首先要根据请求类型确定操作对象，再由状态层检查当前会话处于什么阶段，最后由架构相关的代码完成寄存器、内存或信号方面的动作。本节先说明各层的职责，再讨论贯穿这些操作的状态机和权限规则。
+
 ### 3.1 分层
+
+总体结构如图 3-1 所示。
 
 ```mermaid
 flowchart TD
@@ -83,16 +66,22 @@ flowchart TD
     MEM --> OSTD
 ```
 
+各层的实现位置与职责如表 3-1 所示。
+
 | 层 | 位置 | 作用 |
 |---|---|---|
 | 请求分发 | `syscall/ptrace.rs:26` | 解析 `request/tid/addr/data`，按 `PtraceRequest` 分发 |
-| 状态层 | `ptrace/mod.rs:451` 的 `TraceeStatus`、`:1000` 的 `TraceeState` | tracer 关系、stop 状态、账本、运行/停止切换 |
+| 状态层 | `ptrace/mod.rs:451` 的 `TraceeStatus`、`:1000` 的 `TraceeState` | tracer 关系、stop 状态、停止信号记录、运行/停止切换 |
 | x86 ABI | `arch/x86/ptrace.rs:27` 的 `CUserRegsStruct`、`:62` 的 `from_regs`、`:98` 的 `apply_to` | `user_regs_struct` 与 `UserContext` 互转 |
 | 停止路径 | `thread/task.rs:83`、`ptrace/mod.rs:616` 的 `do_ptrace_stop` | 停在哪里、怎么等唤醒、怎么恢复现场 |
 | 权限 | `process/posix_thread/alien_access.rs:15`、`security/lsm/modules/capability.rs:28`、`yama.rs:42` | capability、Yama scope |
 | 内存 | `vm/vmar/vmar_impls/access_alien.rs:30/55`、`ostd/src/mm/io/mod.rs:70` | 跨进程读写，不碰裸指针 |
 
+从表中可以看出，ptrace 的状态与现场主要保存在状态层和停止路径中，架构代码只负责寄存器布局的转换，权限判定则复用内核已有的安全模块。请求分发层本身不保存会话状态，它只负责把请求送到正确的处理分支。
+
 ### 3.2 状态机
+
+ptrace 会话的状态迁移如图 3-2 所示。
 
 ```mermaid
 stateDiagram-v2
@@ -108,35 +97,32 @@ stateDiagram-v2
     Exited --> [*]
 ```
 
-状态和字段（`ptrace/mod.rs:451` / `:1000`）：
+这些状态的含义如下。
 
-- **Idle**：`tracee_status` 还没建立（`Once`），没有 tracer。
-- **Attached**：`tracer` 是 `Some`、`is_stopped=false`；tracee 可以跑。
-- **Stopped**：`is_stopped=true`；`TraceeState.signal` 记录这次 stop 的信号，`event` 记录事件停，`user_context` 等保存现场。
-- **Detached**：`tracer` 清空、`tracees` 表删除、tracee 被唤醒。
-- **Exited**：tracee 退出，tracer 侧清理 `tracees`。
+- **Idle**：`tracee_status` 尚未建立（`Once`），不存在 tracer。
+- **Attached**：`tracer` 为 `Some`，`is_stopped=false`，tracee 可以运行。
+- **Stopped**：`is_stopped=true`；`TraceeState.signal` 记录这次 stop 的信号，`event` 记录事件停，`user_context` 等字段保存现场。
+- **Detached**：`tracer` 被清空，`tracees` 表中的对应项被删除，tracee 被唤醒。
+- **Exited**：tracee 已经退出，tracer 侧清理 `tracees`。
 
-几条边上的条件和错误码：
+状态迁移并不是由某一个请求单独决定的。`Idle → Attached` 需要 ATTACH 先经过 `pid_table` 查找、主线程检查、同进程检查和 `check_alien_access_from`（capability/Yama），再由 `set_tracer` 建立关系；其中任何一个条件不满足，都会分别返回 `ESRCH`、`EOPNOTSUPP` 或 `EPERM`（详见 §4.5）。
 
-- `Idle → Attached`：`ATTACH` 先过 `pid_table` 查找、主线程检查、同进程检查、`check_alien_access_from`（capability/Yama）、`set_tracer`（已有人 trace → EPERM）；不满足分别返回 `ESRCH/EOPNOTSUPP/EPERM`（§4.5）。
-- `Attached → Stopped` 不是由 `wait` 触发的：停是 `SIGSTOP`/事件/syscall 进入信号投递路径后由 `do_ptrace_stop` 做的；`wait` 只是读已经发生的 stop（`ptrace/mod.rs:127`）。
-- `Stopped → Attached`：`CONT/SYSCALL/SINGLESTEP`（`resume`，`ptrace/mod.rs:805`）；不处于 stop 时发这些请求返回 `ESRCH`（`check_ptrace_stopped`）。
-- `Stopped → Detached`：`PTRACE_DETACH`（`ptrace/mod.rs:159`）；没停着返回 `ESRCH`；带信号则注入、不带则清账本（§4.2）。
-- 任何停止都可能被 `SIGKILL` 打断（`do_ptrace_stop` 的 `Interrupted` 分支）：会把现场和 FPU 快照清掉，tracee 直接结束。
-- 不是所有 stop 都来自信号：`PTRACE_O_TRACEFORK` 等会让 `do_ptrace_stop` 记一个 `event`（`TraceeState.event`）；`PTRACE_SYSCALL` 的停由 `is_tracing_syscall` 打开（§4.4）。
+`Attached → Stopped` 也不由 `wait` 触发。停止是 `SIGSTOP`、事件或系统调用进入信号投递路径以后，由 `do_ptrace_stop` 完成的；`wait` 只是读取已经发生的 stop（`ptrace/mod.rs:127`）。同样，`Stopped → Attached` 由 `CONT`、`SYSCALL`、`SINGLESTEP` 触发，不处于 stop 时发出这些请求会返回 `ESRCH`（见 `check_ptrace_stopped`）。`Stopped → Detached` 由 `PTRACE_DETACH` 触发，没停着时返回 `ESRCH`；如果携带信号，还要把信号注入 tracee，具体见 §4.2。任何停止都可能被 `SIGKILL` 打断；这时 `do_ptrace_stop` 的 `Interrupted` 分支会清除现场和 FPU 快照，tracee 直接结束。
 
-锁顺序固定为 **`tracer.tracees` → `tracee.tracee_status`**（`ptrace/mod.rs:336`、`:400`、`:427` 都有注释；`wait` 也只读状态，遵守同一顺序）。
+并非所有 stop 都来自信号。`PTRACE_O_TRACEFORK` 等选项会让 `do_ptrace_stop` 记录一个 `event`（`TraceeState.event`），而 `PTRACE_SYSCALL` 的停则由 `is_tracing_syscall` 打开（见 §4.4）。
+
+由于 `tracees` 表和 `tracee_status` 会被多个路径同时访问，代码统一采用 **`tracer.tracees` → `tracee.tracee_status`** 的锁顺序（`ptrace/mod.rs:336`、`:400`、`:427` 都有注释；`wait` 也只读状态，遵守同一顺序）。这一约定是状态机能安全运行的前提。
 
 ### 3.3 权限矩阵
 
-先过公共门（都在 `do_ptrace_attach`，详见 §4.5）：
+ATTACH 的公共入口位于 `do_ptrace_attach`，并按以下顺序检查：
 
-- `tid` 不存在 / 已退出 → `ESRCH`；
+- `tid` 不存在或已经退出 → `ESRCH`；
 - tracer 不是主线程 → `EOPNOTSUPP`；
-- tracer 和 tracee 在同一进程（含 attach 自己）→ `EPERM`；
-- 已经有人 trace → `set_tracer` 返回 `EPERM`。
+- tracer 与 tracee 在同一进程（包括 attach 自己）→ `EPERM`；
+- 已经有人跟踪该进程 → `set_tracer` 返回 `EPERM`。
 
-公共门之后只剩 capability 和 Yama（`check_alien_access_from`，`alien_access.rs:15`）：
+通过公共入口后，还需要经过 capability 和 Yama 两道检查（`check_alien_access_from`，`alien_access.rs:15`）。不同 tracer 情形下放行与否的矩阵如表 3-2 所示。
 
 | tracer 情形 | capability（同 uid/gid 或 `CAP_SYS_PTRACE`） | Yama scope 0 | scope 1 | scope 2 | scope 3 |
 |---|---|---|---|---|---|
@@ -146,19 +132,19 @@ stateDiagram-v2
 | 有 `CAP_SYS_PTRACE`（root） | 通过 | ✅ | ✅ | ✅ | ❌ |
 | 自己 / 同一进程 | 公共门直接拒绝 | ❌ | ❌ | ❌ | ❌ |
 
-- capability 里的“同 uid/gid”要求 real/effective/saved 三组 uid 和 gid 都一致（`security/lsm/modules/capability.rs:59-64`）。
-- scope 0 `Disabled` / 1 `Relational` / 2 `Capability` / 3 `NoAttach` 的判定在 `security/lsm/modules/yama.rs:42-56`；scope 3 即使有 CAP 也拒绝（`:55`）。
-- 其余请求（DETACH/GETREGS/…）不再走 capability/Yama：`get_tracee` 查不到 → `ESRCH`；查得到说明 tracer 已经拥有这个 tracee（“表就是权限”）。
-- 测试覆盖：`negative.c` 的 24/24 与 `nonancestor` 的 7/7 见 §4.5；`scope=3` 不可逆，测试只做跳过、不主动设置。
+capability 中的“同 uid/gid”要求 real、effective、saved 三组 uid 和 gid 全部一致（`security/lsm/modules/capability.rs:59-64`）。scope 0、1、2、3 分别对应 `Disabled`、`Relational`、`Capability`、`NoAttach`，判定位于 `security/lsm/modules/yama.rs:42-56`；其中 scope 3 即使有 `CAP_SYS_PTRACE` 也会拒绝（`:55`）。
+
+其余请求（DETACH、GETREGS 等）不再重复经过 capability 与 Yama 检查。它们通过 `get_tracee` 查找 `tracees` 表：查不到就返回 `ESRCH`，查得到就说明 tracer 已经拥有该 tracee，因此可以认为“表就是权限”。测试方面，`negative.c` 的 24/24 用例与 `nonancestor` 的 7/7 用例见 §4.5；由于 `scope=3` 不可逆，测试只做跳过处理，不主动设置该值。
+
+本节所描述的分层、状态迁移和权限矩阵，构成了后续各请求实现的共同基础。下面按照 ATTACH、DETACH、寄存器集合、系统调用停、权限检查和状态机不变量的顺序，分别讨论具体实现。
 
 ---
 
 ## 4. 关键实现
 
-> TODO(P1+P2, 12/15)：每节 1 张图 + 关键代码片段（≤20 行）+ 错误码表。
-> 行号以当前 `main` 为准（代码会重构，优先看函数名/文件名）。
+本节按照 ATTACH、DETACH、寄存器集合、系统调用停、权限检查和状态机不变量的顺序，讨论各项实现。对于每一项请求，重点说明它要完成什么功能、在什么条件下发生状态迁移、关键调用链经过哪些函数，以及出错时返回什么错误码。文中的行号以当前 `main` 为准；如果代码经过重构，应以函数名和文件名为准。
 
-### 4.1 ATTACH（P1-1）
+### 4.1 ATTACH
 
 #### 目标与状态迁移
 
@@ -187,7 +173,7 @@ ATTACH 只负责“建立关系 + 发送 SIGSTOP”，**不等待** tracee 停�
 tracer：waitpid → wait_ptrace_stopped（ptrace/mod.rs:127 / wait.rs:243）
 ```
 
-#### 为什么顺序是“先登记、再发信号”
+#### 登记与发信号的顺序
 
 如果先发 `SIGSTOP`：
 
@@ -198,7 +184,7 @@ tracer：waitpid → wait_ptrace_stopped（ptrace/mod.rs:127 / wait.rs:243）
 
 所以顺序固定为：**权限 + 插表 → 发 SIGSTOP**。
 
-#### 信号选择：实测 Linux 的 `si_code`
+#### SIGSTOP 的 `siginfo` 语义
 
 在 WSL2 6.6 上写 C 程序实测：
 
@@ -223,30 +209,32 @@ status=0x137f sig=19 si_code=128 si_pid=0 si_uid=0
 | uid / Yama 权限不够 | `EPERM` | `check_alien_access_from` |
 | tracer 不是主线程 | `EOPNOTSUPP` | `do_ptrace_attach`（当前限制） |
 
-#### 测试设计：`attach_basic.c`
+#### `attach_basic.c` 的测试设计
 
 | 步骤 | 作用 |
 |---|---|
 | 子进程 `for (;;) pause();` | 让 ATTACH 的目标是**运行中的线程**，而不是已经停住的 |
-| 父进程 `sleep(1)` | 给子进程时间跑起来 |
+| 父进程 `sleep(1)` | 给子进程留出运行时间 |
 | `PTRACE_ATTACH` | 建立关系 + 发 SIGSTOP；返回时 tracee 不一定已经停 |
 | `waitpid` | 等“停住了”的通知，断言 `WIFSTOPPED && SIGSTOP` |
 | `PTRACE_GETREGS` | 证明处于 ptrace-stop 且有寄存器快照；断言 `rip != 0` |
 | `kill(SIGKILL)` | 还没有 DETACH，先杀掉收场 |
 | `SKIP_TEST_IF(NoAttach)` | Yama scope=3 时直接跳过 |
 
-#### 实现记录（真实踩坑）
+#### 实现过程中遇到的问题
 
-1. **`Error::ESRCH` vs `Errno::ESRCH`**：`Error` 是错误对象，`Errno` 才是错误码；
+实现过程中主要遇到以下问题。
+
+1. **`Error::ESRCH` 与 `Errno::ESRCH` 的区别**：`Error` 是错误对象，`Errno` 才是错误码；
    第一次写成了 `Error::ESRCH`，编译器直接报类型不匹配。
 2. **漏了 `pid_table` import**：调用了 `pid_table::pid_table_mut()` 但 `use` 里没有它，
    编译器报 unresolved module。
 3. **`parse_metadata!` 的 “cannot get metadata”**：
    `component::parse_metadata!()` 在编译 `aster-core` 时会 shell 出
    `cargo metadata`；那次网络抖动导致嵌套命令超时，proc macro panic。
-   手动在容器里跑 `cargo metadata` 返回 rc=0，说明不是代码问题；
-   重试 / `CARGO_NET_OFFLINE=true` 可绕过。
-4. **`VDSO_LIBRARY_DIR` 红叉**：IDE 在宿主机运行，没有容器里的
+   在容器中手动执行 `cargo metadata` 返回 rc=0，说明不是代码问题；
+   重试或设置 `CARGO_NET_OFFLINE=true` 可以绕过。
+4. **`VDSO_LIBRARY_DIR` 显示错误**：IDE 在宿主机运行，没有容器中的
    `VDSO_LIBRARY_DIR=/root/linux_vdso`；这是编辑器环境问题，不是代码问题。
 5. **`wait` 不等于“让 tracee 停”**：停是 `SIGSTOP` + `ptrace_stop` 造成的，
    `wait` 只是读取已经发生的 stop。
@@ -255,9 +243,9 @@ status=0x137f sig=19 si_code=128 si_pid=0 si_uid=0
 
 - tracer 必须是主线程（当前 `EOPNOTSUPP` 限制）；
 - `get_thread` 与 `is_exited` 之间仍有极小 race；
-- `PTRACE_KILL` 目前没有检查“必须处于 stop”（既有行为，P1-4 再评估）。
+- `PTRACE_KILL` 目前没有检查“必须处于 stop”（这是既有行为，后续再评估）。
 
-### 4.2 DETACH（P1-2）
+### 4.2 DETACH
 
 #### 目标与状态迁移
 
@@ -267,10 +255,7 @@ stopped --DETACH(sig!=0)--> running + 投递 sig
 running / 不是本 tracer 的 tracee / 已退出 --DETACH--> ESRCH（关系不变）
 ```
 
-DETACH 是唯一一个“拆掉关系还让 tracee 继续跑”的请求，它同时改四处：
-点名册（`tracees`）、白板（`TraceeState`）、灯（`is_stopped`）、以及 tracee 的挂起状态（唤醒）。
-拆完必须满足：`is_stopped == false`、`state.tracer == None`、tid 不在 `tracees` 里、
-`options/event` 回到默认。
+DETACH 是唯一一个解除跟踪关系后仍让 tracee 继续运行的请求。它同时修改 `tracees` 表、`TraceeState`、`is_stopped` 标志以及 tracee 的挂起状态（唤醒）。完成之后必须满足：`is_stopped == false`、`state.tracer == None`、tid 不在 `tracees` 中，且 `options/event` 回到默认值。
 
 #### 调用链
 
@@ -286,28 +271,28 @@ DETACH 是唯一一个“拆掉关系还让 tracee 继续跑”的请求，它�
                 → check_ptrace_stopped               （ESRCH）
                 → detach_locked                      （:467）
                     断 tracer / 关单步 / 清 syscall 标记
-                    改账本（sig 非 0 则 inject，否则 clear）
+                    更新停止信号记录（sig 非 0 则 inject，否则 clear）
                     options = empty，event = None
                     is_stopped = false
             → wake_signalled_waker()                 （state 锁外）
         → tracees.remove(&tid)
 ```
 
-#### 为什么 wake 在 state 锁外、tracees 锁内
+#### 唤醒时机与锁顺序
 
 - **必须在 state 锁外**：被唤醒的 tracee 醒来第一件事就是拿 `state` 锁
   （`do_ptrace_stop` 的收尾，`:632`），锁内 wake 会让它当场阻塞。
 - **可以在 tracees 锁内**：waker 路径不碰 `tracees`，且与既有的
   `cleanup_exited_tracee`（`wait.rs:251-260`）模式一致，不会造成锁序反转。
 
-#### 信号语义：账本而不是邮筒
+#### 停止信号记录与线程信号队列
 
-| 进入时账本 | `sig = 0` | `sig != 0` |
+| 进入时的停止信号记录 | `sig = 0` | `sig != 0` |
 |---|---|---|
 | `Pending`（没 wait 过） | `clear()` 丢弃 | `inject()` 覆盖 |
 | `Consumed`（wait 过） | `clear()` 丢弃 | `inject()` 覆盖 |
 
-`clear()` 只处理账本上**那一个** stop 信号，线程邮筒（`sig_queues`）里的信号不受影响。
+`clear()` 只处理停止信号记录中的那一个 stop 信号，线程信号队列（`sig_queues`）内的信号不受影响。
 tracee 被唤醒后，`do_ptrace_stop` 尾部再 `clear()` 一次：拿到 `Injected` 的信号就交给
 `signal/mod.rs:89-124` 投递，拿到 `None` 就直接回用户态。
 
@@ -321,19 +306,21 @@ tracee 被唤醒后，`do_ptrace_stop` 尾部再 `clear()` 一次：拿到 `Inje
 | `data` 不是合法信号号 | `EINVAL` | `parse_ptrace_injected_signal` |
 | 成功 | `0` | `sys_ptrace` 统一返回 |
 
-#### 测试设计：`detach_basic.c`
+#### `detach_basic.c` 的测试设计
 
 | 用例 | 断言 | 为什么这样测 |
 |---|---|---|
-| 正向 `DETACH(0)` | 子进程读 pipe 后回写一个字节；`GETREGS` 返回 `ESRCH`；子进程正常退出 | 只看 `waitpid(WNOHANG) == 0` 区分不了“在跑”和“永远卡在 ptrace-stop” |
+| 正向 `DETACH(0)` | 子进程读 pipe 后回写一个字节；`GETREGS` 返回 `ESRCH`；子进程正常退出 | 只看 `waitpid(WNOHANG) == 0` 无法区分“正在运行”和“仍然停在 ptrace-stop” |
 | 带信号 `DETACH(SIGUSR1)` | handler 写回的字节可读；随后 `waitpid(WNOHANG) == 0` | 证明注入送达，且原 SIGSTOP 没有被补送 |
-| 跑着时 `DETACH` | `ESRCH`，且表里仍保留该 tid | `CONT` 同步清 `is_stopped`，不依赖调度 |
+| 运行中 `DETACH` | `ESRCH`，且表中仍保留该 tid | `CONT` 同步清除 `is_stopped`，不依赖调度 |
 | 重复 `DETACH` | 第二次 `ESRCH` | 证明摘表成功 |
 
 12/08 容器验证：`detach_basic` **35/35**，`attach_basic` 仍 **7/7**（`make run_kernel
 ENABLE_REGRESSION_TEST=true`，guest `/test/process`）。
 
-#### 实现中的四个坑
+#### 实现中需要注意的四个问题
+
+以下四个问题直接影响了 DETACH 的正确性。
 
 1. 回调 `FnOnce(&TraceeState)` 的不可变借用让 `inject` 编译不过 → 改成 `&mut`
    （两个调用点都只读，不受影响）。
@@ -342,26 +329,24 @@ ENABLE_REGRESSION_TEST=true`，guest `/test/process`）。
 3. `options` 必须在回调**之后**复位：`clear_tracees` 的回调要读 `PTRACE_O_EXITKILL`
    （`:392-401`），先清就判不到了。
 4. 不能用 `enqueue_signal` 代替 `inject`：`StopByPtrace` 只被 SIGKILL 打断
-   （`signal/pause.rs:151-153`），而且账本上的 SIGSTOP 会被补送，tracee 会再停一次。
+   （`signal/pause.rs:151-153`），而且停止信号记录中的 SIGSTOP 会被补送，tracee 会再次停止。
 
 #### 局限
 
 - tracer 仍必须是主线程（与 ATTACH 相同）；
 - 没 `wait` 过就直接 DETACH 时，未读的 stop 信号被丢弃；这是否与 Linux 完全一致
-  **尚未实测**（沙盒按“丢弃”建模），P1-4 补实验；
+  **尚未实测**（沙盒按“丢弃”建模），后续补实验；
 - `options/event` 的复位对所有 detach 路径生效（tracer 退出、tracee 退出清理）；
   与 Linux `ptrace_unlink` 清 ptrace flags 的行为对齐，但本仓库未逐行核对；
-- 未处理 group-stop / `SEIZE` 场景（P1-5）。
+- 未处理 group-stop 与 `SEIZE` 场景，相关工作留待后续。
 
-### 4.3 GETREGSET / SETREGSET（P2-1 / P2-2）
+### 4.3 GETREGSET / SETREGSET
 
 #### 目标
 
-用“带标签的盒子”读写 tracee 的寄存器：`addr` 是标签（regset id），
-`data` 指向一个 `struct iovec`（`iov_base` 是缓冲区，`iov_len` 是长度）。
+GETREGSET 与 SETREGSET 通过 regset id 和 `struct iovec` 读写 tracee 的寄存器。其中，`addr` 是 regset id，`data` 指向 `struct iovec`（`iov_base` 是缓冲区，`iov_len` 是长度）。
 
-当前 main 实现：x86-64 的 `NT_PRSTATUS`（通用寄存器，216 字节）
-和两个 FPU 盒子 `NT_FPREGSET` / `NT_X86_XSTATE`。
+当前实现支持 x86-64 的 `NT_PRSTATUS`（通用寄存器，216 字节）和两个 FPU 寄存器集合 `NT_FPREGSET`、`NT_X86_XSTATE`。
 
 #### Linux ABI：iov_len 的真实规则（WSL2 6.6.87.2 实测）
 
@@ -383,7 +368,7 @@ ENABLE_REGRESSION_TEST=true`，guest `/test/process`）。
   同样要求 8 的倍数、超长截断、短读按长度返回。
 - 实验代码与原始输出：`docs/team/experiments/regset_iovlen.c` / `.md`。
 
-**结论**：`iov_len % 8 != 0 → EINVAL` 这个检查是对的。我开始以为 Linux 不要求对齐，实测推翻了；有效长度 = `min(iov_len, regset 大小)`；长度 0 要成功。
+**结论**：`iov_len % 8 != 0 → EINVAL` 这一检查是必要的。最初曾认为 Linux 不要求对齐，后续实测推翻了这个判断。有效长度等于 `min(iov_len, regset 大小)`，长度为 0 时应当成功。
 
 #### 调用链
 
@@ -446,7 +431,7 @@ ptrace(GETREGSET/SETREGSET, tid, addr=regset, data=&iov)
 - 用户指针不可信：`read_val`/`write_bytes` 失败即返回 `EFAULT`，不影响内核状态。
 - 写入是“逐字段显式序列化”，不用 `unsafe`、也不用 `transmute`。
 
-#### FPU 盒子：NT_FPREGSET / NT_X86_XSTATE（P2-3）
+#### NT_FPREGSET / NT_X86_XSTATE（FPU 寄存器集合）
 
 **实测（WSL2 6.6.87.2）**
 
@@ -464,7 +449,7 @@ ptrace(GETREGSET/SETREGSET, tid, addr=regset, data=&iov)
 - `NT_FPREGSET` 固定上限 **512**；`NT_X86_XSTATE` 大小**由 CPU 决定**（本机 2688）；
 - 实验代码与结果：`docs/team/experiments/regset_fpu.c` / `.md`。
 
-**状态层（P1 的地盘）**
+**状态层**
 
 - `TraceeState` 新增 `fpu_context: Option<FpuContext>`；
 - `do_ptrace_stop` 保存：`state.fpu_context = Some(supp.fpu().get())`
@@ -489,24 +474,24 @@ ptrace(GETREGSET/SETREGSET, tid, addr=regset, data=&iov)
 **测试**：`getregset_fpu.c`——FPREGSET=512、大缓冲截断、XSTATE 实测大小、短读、
 未对齐 EINVAL、0 成功、SET 往返、非 tracee ESRCH。
 
-**局限**
+**FPU 部分的限制**
 
 - XSTATE 的内容布局由 CPU 决定；SET 目前不做 `xstate_bv` 合法性校验
   （Linux 对非法状态可能返回 `EIO`）；
 - FPREGSET 就是 XSAVE 区的前 512 字节（FXSAVE 兼容区）。
 
-#### 学习路线（怎么读这段代码）
+#### 代码阅读顺序
 
-先顺着调用链走一遍：`syscall/ptrace.rs` 的两个分支（GET/SET），对着本节前面那 9 步看；再回到 `ptrace_get_regs` / `ptrace_set_regs`，弄清楚快照从哪来；然后看 `arch/x86/ptrace.rs` 的 `CUserRegsStruct` 和 `from_regs`/`apply_to`，确认 27 个字段的顺序；最后拿 `experiments/regset_iovlen.c` 改 `iov_len` 跑一下，看 errno 和写回值怎么变。改长度比背规则好记。
+阅读时可以按照以下顺序进行：先看 `syscall/ptrace.rs` 的两个分支（GET/SET），对照本节前面的九步流程；再回到 `ptrace_get_regs` / `ptrace_set_regs`，理解快照的来源；然后查看 `arch/x86/ptrace.rs` 的 `CUserRegsStruct` 与 `from_regs`/`apply_to`，确认 27 个字段的顺序；最后修改 `experiments/regset_iovlen.c` 中的 `iov_len` 并运行，观察 errno 和写回值的变化。通过修改长度观察错误码和写回值，比单纯记忆规则更容易理解实现。
 
-#### 局限
+#### 寄存器集合整体的限制
 
-- 只实现 x86-64；`NT_PRSTATUS` 与两个 FPU 盒子，其它 regset 返回 `EINVAL`。
+- 只实现 x86-64；`NT_PRSTATUS` 与两个 FPU 寄存器集合，其它 regset 返回 `EINVAL`。
 - iovec 的两个字段用两次 `read_val` 读取（而不是一次读 struct），
   是因为用户空间结构体对齐未知；行为等价。
 - SETREGSET 的“值合法性”校验依赖 arch 层，和 Linux 的细节可能还有差异。
 
-### 4.4 SYSCALL 停
+### 4.4 系统调用停（SYSCALL）
 
 #### 停在哪里
 
@@ -523,10 +508,9 @@ ReturnReason::UserSyscall => {
 }
 ```
 
-- 入口停：`handle_syscall` 之前；此时 syscall 号还在 `rax`，`orig_syscall_ret` 刚被记下。
-- 出口停：`handle_syscall` 之后；返回值已经在 `rax`，`orig_syscall_ret` 仍是调用号。
-- 只有 tracer 存在且 `state.is_tracing_syscall` 为真才停（`PosixThread::ptrace_may_stop_on_syscall` 在 `ptrace/mod.rs:107`，转到 `TraceeStatus` 的 `:593-610`）；这个标志由上次 `PTRACE_SYSCALL` 置上、`PTRACE_CONT` 清掉（`ptrace/mod.rs:827`）。
-- 两次停之间如果被 `SIGKILL` 打断，走 `do_ptrace_stop` 的 `Interrupted` 分支，不出第二次停。
+入口停发生在 `handle_syscall` 之前；此时 syscall 号还在 `rax`，`orig_syscall_ret` 刚被记下。出口停发生在 `handle_syscall` 之后；返回值已经在 `rax`，`orig_syscall_ret` 仍然是调用号。
+
+只有 tracer 存在且 `state.is_tracing_syscall` 为真时才会停止（`PosixThread::ptrace_may_stop_on_syscall` 在 `ptrace/mod.rs:107`，转到 `TraceeStatus` 的 `:593-610`）。该标志由上次 `PTRACE_SYSCALL` 置上，由 `PTRACE_CONT` 清掉（`ptrace/mod.rs:827`）。如果在两次停之间被 `SIGKILL` 打断，则走 `do_ptrace_stop` 的 `Interrupted` 分支，不会出现第二次停。
 
 #### `orig_rax` 与 `rax`
 
@@ -543,11 +527,11 @@ ReturnReason::UserSyscall => {
 
 #### 验证
 
-- `test/initramfs/src/regression/process/ptrace/ptrace.c:476` 的 `ptrace_syscall_stop_wait_continue` 9/9：`TRACEME → SIGSTOP → SETOPTIONS(TRACESYSGOOD) → SYSCALL → 等 SIGTRAP|0x80（entry）→ SYSCALL → 等 SIGTRAP|0x80（exit）→ CONT → 退出`。
-- 整套 `./ptrace/ptrace`：17 个用例、142 条断言全过（12/15）。
-- 已知缺口：`PTRACE_GET_SYSCALL_INFO` 还没有实现；当前 GDB/strace 用的是 `PTRACE_GETREGS(GETREGSET)`/`PTRACE_SYSCALL` 这条路。
+`test/initramfs/src/regression/process/ptrace/ptrace.c:476` 中的 `ptrace_syscall_stop_wait_continue` 共 9 项，覆盖了完整的 syscall 停路径：`TRACEME → SIGSTOP → SETOPTIONS(TRACESYSGOOD) → SYSCALL → 等 SIGTRAP|0x80（entry）→ SYSCALL → 等 SIGTRAP|0x80（exit）→ CONT → 退出`。
 
-### 4.5 安全门（P1-4）
+整套 `./ptrace/ptrace` 包含 17 个用例、142 条断言，在 12/15 的容器验证中全部通过。需要说明的是，`PTRACE_GET_SYSCALL_INFO` 尚未实现；当前 GDB 和 strace 使用的是 `PTRACE_GETREGS(GETREGSET)` 与 `PTRACE_SYSCALL` 这条路径。
+
+### 4.5 权限检查
 
 #### 调用链
 
@@ -579,20 +563,20 @@ ptrace(ATTACH, tid)
 | 非 tracer 的另一进程对 tracee 调 GETREGS / DETACH | `ESRCH` | 即使同 uid、同权限，不在表里也操作不了 |
 | 非祖先的 tracer（target 和 tracer 都降为 uid/gid 1000） | `EPERM` | capability 门放行（同 uid）后，Yama scope=1 因“非祖先”拒绝 |
 
-> `detach_basic.c` 还覆盖：跑着时 DETACH→`ESRCH`、重复 DETACH→`ESRCH`；
+> `detach_basic.c` 还覆盖：运行中 DETACH→`ESRCH`、重复 DETACH→`ESRCH`；
 >两个文件开头用 `SKIP_TEST_IF(scope == 3)` 处理 Yama 的 NoAttach 配置。
 >非祖先用例只在 scope=1 时执行（0/2 的语义不同），并且需要 root 来把两个子进程降到
 >uid/gid 1000。
 
-#### 已知缺口
+#### 仍待完善的部分
 
-1. **非主线程 tracer (EOPNOTSUPP)**：已由 `test/initramfs/src/regression/process/ptrace/negative.c` 中的非主线程 attach 用例覆盖；`ptrace/Makefile` 已增加 `-lpthread`，在 Asterinas guest 中 `test_negative` 为 24/24 通过。
-2. **scope=3 的拒绝行为**：`YamaScope::NoAttach` 一旦设置不可降回（`yama.rs:88-99`），
-   会污染同一进程后续的测试，所以只做跳过、不主动设置。
+非主线程 tracer 的限制（`EOPNOTSUPP`）已经由 `test/initramfs/src/regression/process/ptrace/negative.c` 中的非主线程 attach 用例覆盖。`ptrace/Makefile` 增加了 `-lpthread`，在 Asterinas guest 中 `test_negative` 为 24/24 通过。
+
+`YamaScope::NoAttach` 一旦设置就不能降回（`yama.rs:88-99`），会污染同一进程后续的测试，因此测试只做跳过，不主动设置该值。
 
 ---
 
-### 4.6 状态机不变量（P1-3）
+### 4.6 状态机不变量
 
 > 目的：把“状态机不能出现的组合”写成 `debug_assert`。一旦有人改坏了某条迁移，
 > debug 构建会在原地报错，而不是等 `wait` 返回奇怪的 errno 再回头查。
@@ -601,26 +585,26 @@ ptrace(ATTACH, tid)
 
 | # | 不变量 | 靠什么保证 | 检查点 |
 |---|---|---|---|
-| I1 | `is_stopped` 为真时，`state.tracer` 必须还在 | 只有看到 tracer 的线程才会停；detach 在关灯前断关系 | `do_ptrace_stop` 关灯后、`wait`、`check_ptrace_stopped`、`detach_locked` 入口 |
-| I2 | `is_stopped` 为真时，账本（`state.signal`）不能是 `Empty` | stop 先 `stop()` 再关灯；resume/detach 在关灯前处理账本 | 同上 |
-| I3 | x86 上 `is_stopped` 为真时，`user_context` / `fs_base` / `gs_base` / `fpu_context` 必须都有快照 | `do_ptrace_stop` 先拍快照再关灯，收尾才 `take()` | 同上 |
+| I1 | `is_stopped` 为真时，`state.tracer` 必须仍然存在 | 只有看到 tracer 的线程才会停；detach 在清除 `is_stopped` 前断开关系 | `do_ptrace_stop` 清除 `is_stopped` 后、`wait`、`check_ptrace_stopped`、`detach_locked` 入口 |
+| I2 | `is_stopped` 为真时，停止信号记录（`state.signal`）不能是 `Empty` | stop 先 `stop()` 再清除 `is_stopped`；resume/detach 在清除前处理停止信号记录 | 同上 |
+| I3 | x86 上 `is_stopped` 为真时，`user_context` / `fs_base` / `gs_base` / `fpu_context` 必须都有快照 | `do_ptrace_stop` 先保存快照再清除 `is_stopped`，收尾时才 `take()` | 同上 |
 | I4 | `tracer.tracees` 里有 tid ⇔ `tracee.state.tracer` 指向这个 tracer | `attach_to` 同时插表和 `set_tracer`；detach 同时断两边 | `attach_to` 插表后（摘表一侧不再断言，见下） |
-| I5 | `is_stopped` 为假时，账本不能停在 `Pending/Consumed`（只能是 `Empty` 或 `Injected`） | resume / `PTRACE_DETACH` 会 clear 或 inject；SIGKILL 打断会 clear | `resume` 关灯后、`detach_tracer_stopped_with`、`do_ptrace_stop` 的 Interrupted 分支 |
+| I5 | `is_stopped` 为假时，停止信号记录不能停留在 `Pending/Consumed`（只能是 `Empty` 或 `Injected`） | resume / `PTRACE_DETACH` 会 clear 或 inject；SIGKILL 打断会 clear | `resume` 清除 `is_stopped` 后、`detach_tracer_stopped_with`、`do_ptrace_stop` 的 Interrupted 分支 |
 
 #### 为什么只断言这些瞬间
 
-- **I1–I3 只在“停着”时断言**：`resume` / DETACH 会先把灯关掉，tracee 醒来后才在
-  `do_ptrace_stop` 收尾里 `take()` 走快照。中间那一小段“没停但快照还在”是正常的，
-  断言“没停必须没有快照”会误报。
-- **I5 不要求“没停就必须是 Empty”**：带信号继续/分离时账本是 `Injected`，
-  要等 tracee 醒来才被取走。所以允许 `Empty` 或 `Injected`，拒绝 `Pending/Consumed`。
+- **I1–I3 只在处于停止状态时断言**：`resume` / DETACH 会先清除 `is_stopped`，tracee 醒来后才在
+  `do_ptrace_stop` 的收尾阶段 `take()` 走快照。中间那一小段“未停止但快照仍在”的状态是正常的，
+  断言“未停止必须没有快照”会产生误报。
+- **I5 不要求“未停止就必须是 `Empty`”**：带信号继续或分离时停止信号记录是 `Injected`，
+  要等 tracee 醒来才被取走。因此允许 `Empty` 或 `Injected`，拒绝 `Pending/Consumed`。
 
 #### 检查点（代码位置）
 
 - `TraceeStatus::debug_assert_invariants`（`ptrace/mod.rs`）：I1–I3；调用在
-  `do_ptrace_stop` 关灯后、`wait` 入口、`check_ptrace_stopped`（所有读现场的入口都经过它）、
+  `do_ptrace_stop` 清除 `is_stopped` 后、`wait` 入口、`check_ptrace_stopped`（所有读取现场的入口都经过它）、
   `detach_locked` 入口。
-- `TraceeStatus::debug_assert_running_invariants`：I5；调用在 `resume` 关灯后、
+- `TraceeStatus::debug_assert_running_invariants`：I5；调用在 `resume` 清除 `is_stopped` 后、
   `detach_tracer_stopped_with`、`do_ptrace_stop` 的 SIGKILL 打断分支。
 - I4：`attach_to` 插表后断言 tracee 的 tracer 就是当前 tracer。
   **摘表一侧不做断言**：detach 释放 state 锁之后、摘表完成之前，
@@ -630,13 +614,15 @@ ptrace(ATTACH, tid)
   `tracee` 引用，断言里要从 map 里按 tid 取一次 tracee；否则编译器报 E0505。）
 - `set_tracer` 成功后断言 Weak 还能升级（防止把已经退出的 tracer 写进去）。
 
-#### 为什么是 `debug_assert!`
+#### 使用 `debug_assert!` 的原因
 
-这些是“我们自己的不变量”，不是用户输入。release 构建不该为它们付开销；
+这些不变量属于系统内部约束，而不是用户输入。release 构建不应当为它们付出开销；
 debug 构建（容器里的 `make kernel` 默认）会在第一次违反时就 panic，方便定位。
 用户输入的错误仍然通过 `Errno::ESRCH / EPERM / EINVAL` 返回，不走断言。
 
-#### 验证（12/15，容器；当时 negative 为 16 项）
+#### 验证结果
+
+12/15 在容器中的验证输出如下，当时 `negative` 为 16 项：
 
 ```
 test_negative         summary: 16 tests passed, 0 tests failed
@@ -646,73 +632,88 @@ test_getregset_basic  summary: 25 tests passed, 0 tests failed
 test_getregset_fpu    summary: 27 tests passed, 0 tests failed
 ```
 
+12/20 增加非主线程 tracer 用例后，`negative` 为 24/24，其余测试结果保持不变。
+
 #### 已知缺口
 
 - 目前没有。`fpu_context` 的断言已随 FPU（#16）合入，I3 现在也要求它有快照；
   detach 时不要提前清（tracee 醒来要靠它恢复），约定见 §4.3 的 FPU 小节。
 
+本节从 ATTACH 建立跟踪关系，到 DETACH 解除跟踪关系，再到寄存器集合、系统调用停、权限检查和状态机不变量，逐项说明了 ptrace 的关键实现。这些实现的共同点是：状态迁移必须遵守同一套锁顺序和错误码约定，跨进程数据必须经过安全抽象，用户输入不能依赖断言，而内部状态则通过调试断言尽早暴露不一致。下面讨论这些实现所依赖的 Rust 与 OSTD 安全边界。
+
 ## 5. Rust / OSTD 安全论证
 
-> 这一节回答：ptrace 要碰“用户指定地址 + 跨进程内存”，在星绽的 framekernel 里为什么不会变成裸指针/unsafe 问题。
+本节讨论 ptrace 的跨进程访问为什么可以在星绽的 framekernel 中保持安全。ptrace 需要访问用户指定的地址，并可能读写另一个进程的内存；如果处理不当，这类访问很容易退化为裸指针操作。下面从内核侧的 `unsafe` 约束、用户地址访问接口、可信计算基（TCB）的变化以及错误输入的处理四个方面加以说明。
 
-1. **`kernel/` 里零 `unsafe`**
-   - `kernel/core/src/lib.rs:8` 有 `#![deny(unsafe_code)]`；
-   - 实测（当前 main）：
-     ```bash
-     grep -rnE '\bunsafe[[:space:]]*\{|\bunsafe[[:space:]]+fn' kernel/ --include=*.rs | wc -l
-     # 0
-     ```
-   - 源码注释里出现的“unsafe”字样不算；`kernel/` 内没有 unsafe 块或 unsafe fn。
-2. **跨进程内存走 `VmIo`，不碰裸指针**
-   - 公共地址读写（iovec、regs 等）由 `CurrentUserSpace` 完成（`kernel/core/src/context.rs:43`；`Context::user_space()` 在 `:35`；`:224` 实现 `VmIo`）；
-   - tracee 的任意地址用 `Vmar::read_alien` / `write_alien`（`kernel/core/src/vm/vmar/vmar_impls/access_alien.rs:30/55`）；入口 `peek_data` / `poke_data`（`ptrace/mod.rs:936/955`）只构造 `VmReader`/`VmWriter`，失败返回 `EIO`（`:951`、`:970`）；
-   - 地址合法性由 `Vmar`/`VmSpace` 检查，ptrace 代码不直接解引用用户地址；`VmIo` trait 在 `ostd/src/mm/io/mod.rs:70`。
-3. **TCB 没有变大**
-   - `unsafe` 仍只在 `ostd/`；本项目的 ptrace 改动只落在 `kernel/core/`，没有往 `ostd/` 加 ptrace 专用的 `unsafe`（`git log --since=2026-11-28 -- ostd` 为空）；
-   - 状态层用的都是安全 API：`Arc`/`Weak`、`Mutex`、`AtomicBool`、`UserContext`、`FpuContext`、`VmIo`。
-4. **用户输入不靠 panic**
-   - `iov_len % 8 != 0` → `EINVAL`（`syscall/ptrace.rs:145`、`:224`）；有效长度取 `min(iov_len, regset_size)`；未知 regset → `EINVAL`；未知 request → `EIO`（`:33-34`）；无效 options → `EINVAL`（`:315`）；
-   - 内存读写失败 → `EIO`（`ptrace/mod.rs:951`、`:970`）；不在 tracee 表里/没停 → `ESRCH`；权限不通过 → `EPERM`；
-   - 内部状态不变量（I1–I5，§4.6）才用 `debug_assert`；用户输入的错误不会走到这些断言。
-5. **负向覆盖与还没做的**
-   - 已覆盖：`negative` 24/24（self-attach、重复 attach、未 trace 的 GETREGS/DETACH、非 tracer 操作，以及 12/20 新增的非主线程 tracer 用例），以及非祖先 EPERM 7/7（§4.5）；
-   - 还没做：随机地址/长度的系统 fuzz；`PTRACE_GET_SYSCALL_INFO`、SEIZE/INTERRUPT、clone 家族事件、硬件观察点不在本次范围（§9）。
+### 5.1 内核侧不引入 `unsafe`
+
+`kernel/core/src/lib.rs:8` 声明了 `#![deny(unsafe_code)]`。对当前实现进行检查：
+
+```bash
+grep -rnE '\bunsafe[[:space:]]*\{|\bunsafe[[:space:]]+fn' kernel/ --include=*.rs | wc -l
+# 0
+```
+
+源码注释中出现的“unsafe”字样不计入统计；`kernel/` 内没有 unsafe 块或 unsafe fn。ptrace 的实现代码只使用安全 API，没有绕过这一约束。
+
+### 5.2 用户地址访问通过 `VmIo`
+
+公共地址读写（iovec、regs 等）由 `CurrentUserSpace` 完成（`kernel/core/src/context.rs:43`；`Context::user_space()` 在 `:35`；`:224` 实现 `VmIo`）。tracee 的任意地址则通过 `Vmar::read_alien` / `write_alien`（`kernel/core/src/vm/vmar/vmar_impls/access_alien.rs:30/55`）访问；入口 `peek_data` / `poke_data`（`ptrace/mod.rs:936/955`）只构造 `VmReader` / `VmWriter`，失败时返回 `EIO`（`:951`、`:970`）。地址合法性由 `Vmar` / `VmSpace` 检查，ptrace 代码不直接解引用用户地址；`VmIo` trait 定义在 `ostd/src/mm/io/mod.rs:70`。
+
+### 5.3 可信计算基没有扩大
+
+`unsafe` 仍然只存在于 `ostd/`。本项目的 ptrace 改动只落在 `kernel/core/`，没有向 `ostd/` 增加 ptrace 专用的 `unsafe`（`git log --since=2026-11-28 -- ostd` 为空）。状态层使用的也都是安全 API：`Arc` / `Weak`、`Mutex`、`AtomicBool`、`UserContext`、`FpuContext` 和 `VmIo`。因此，ptrace 的加入没有扩大可信计算基。
+
+### 5.4 用户输入不通过 panic 处理
+
+长度、地址、请求类型等用户输入都通过错误码返回。例如，`iov_len % 8 != 0` 返回 `EINVAL`（`syscall/ptrace.rs:145`、`:224`）；有效长度取 `min(iov_len, regset_size)`；未知 regset 返回 `EINVAL`；未知 request 返回 `EIO`（`:33-34`）；无效 options 返回 `EINVAL`（`:315`）。内存读写失败返回 `EIO`（`ptrace/mod.rs:951`、`:970`）；不在 tracee 表中或 tracee 未停时返回 `ESRCH`；权限不通过返回 `EPERM`。
+
+只有内部状态不变量（I1–I5，见 §4.6）使用 `debug_assert`。这些断言检查的是内核自身维护的状态，不处理用户输入；用户输入的错误不会走到这些断言上。
+
+### 5.5 负向测试覆盖与范围外事项
+
+负向测试已经覆盖 self-attach、重复 attach、未跟踪进程的 GETREGS/DETACH、非 tracer 操作，以及 12/20 新增的非主线程 tracer 用例，`negative` 为 24/24；非祖先 EPERM 用例为 7/7（见 §4.5）。随机地址和长度的系统级 fuzz 尚未开展；`PTRACE_GET_SYSCALL_INFO`、SEIZE/INTERRUPT、clone 家族事件和硬件观察点也不在本次范围内，具体边界见第 9 节。
+
+综上，ptrace 对用户地址的访问始终经过 OSTD 的安全抽象，内核侧没有引入新的 `unsafe`，可信计算基没有扩大；对错误输入则通过错误码返回，只有内部不变量使用调试断言。
 
 ---
 
-## 6. 测试与一致性（含对比分析）
-
-> TODO(P3, 12/18)。
+## 6. 测试与一致性
 
 ### 6.1 回归测试
 
-- 基线 24 个 ptrace 用例（x86_64）；
-- 新增：ATTACH/DETACH、GETREGSET/SETREGSET、安全负向；
-- 命令：`make run_kernel AUTO_TEST=regression`，看 `qemu.log`。
+x86_64 的基线测试包含 24 个 ptrace 用例。在此基础上，本作品新增了 ATTACH、DETACH、GETREGSET/SETREGSET、非主线程 tracer 和安全负向等测试。回归测试通过以下命令运行：
 
-### 6.2 kselftest（部分通过，原因如下）
+```bash
+make run_kernel AUTO_TEST=regression
+```
 
-- 结论：`x86:ptrace_syscall_64` 在本项目的 kselftest 构建中**没有被编出来**，无法做“解屏蔽”验证。
-- 原因：Linux v6.18 的 `tools/testing/selftests/x86/Makefile` 把 `ptrace_syscall` 放在
-  `TARGETS_C_32BIT_NEEDED`，只有 `CAN_BUILD_I386` 和 `CAN_BUILD_X86_64` 同时为 1 时才加入
-  64 位列表；Nix 的 kselftest-6.18 构建里没有任何 `_32` 测试（24 个 x86 条目，`_32` 计数为 0），
-  所以 `ptrace_syscall_32` / `ptrace_syscall_64` 都不在 `kselftest-list.txt` 中，selector 报
-  `Error: unknown kselftest test: x86:ptrace_syscall_64`。
-- 而且 `x86/ptrace_syscall.c` 的 `main()` 一上来就跑 `test_sys32_regs(do_full_int80)`（int 0x80）；
-  Asterinas 没有 32 位兼容（只支持现代 `syscall` 指令的 64 位应用），即便编出来也不会过。
-- 替代证据：`test/initramfs/src/regression/process/ptrace/ptrace.c` 的
-  `test_ptrace_syscall_stop_wait_continue`（9/9）覆盖 `PTRACE_SYSCALL` 入口/出口 +
-  `PTRACE_O_TRACESYSGOOD`；整个 `ptrace` 测试二进制 17 个用例、142 条断言全过。
-- 同 blocklist 里的 `x86:single_step_syscall_64` 能编出来，但实测 0/1（失败），也不能当证据。
-- 复现命令：
-  `CONFORMANCE_TEST_SELECTOR=x86:ptrace_syscall_64 make run_kernel AUTO_TEST=conformance CONFORMANCE_TEST_SUITE=kselftest`
-  → `Error: unknown kselftest test: x86:ptrace_syscall_64`。
-- 上游依据：[x86/Makefile (v6.18)](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/tools/testing/selftests/x86/Makefile?h=v6.18)、
-  [x86/ptrace_syscall.c (v6.18)](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/tools/testing/selftests/x86/ptrace_syscall.c?h=v6.18)。
+运行结果记录在 `qemu.log` 中。12/21 的最终验证中，全量回归输出 `All regression tests passed.`。
+
+### 6.2 kselftest 的部分通过及其原因
+
+`x86:ptrace_syscall_64` 在本项目的 kselftest 构建中没有被编译出来，因此无法完成“解除屏蔽”的验证。原因在于，Linux v6.18 的 `tools/testing/selftests/x86/Makefile` 将 `ptrace_syscall` 放在 `TARGETS_C_32BIT_NEEDED` 中，只有 `CAN_BUILD_I386` 和 `CAN_BUILD_X86_64` 同时为 1 时才加入 64 位列表；而 Nix 的 kselftest-6.18 构建中没有任何 `_32` 测试（24 个 x86 条目，`_32` 计数为 0），所以 `ptrace_syscall_32` / `ptrace_syscall_64` 都不在 `kselftest-list.txt` 中。使用 selector 运行时会得到：
+
+```text
+Error: unknown kselftest test: x86:ptrace_syscall_64
+```
+
+另外，`x86/ptrace_syscall.c` 的 `main()` 一开始就执行 `test_sys32_regs(do_full_int80)`（int 0x80）；星绽不支持 32 位兼容，只支持使用 `syscall` 指令的 64 位应用，因此即使该测试被编译出来，也无法通过。
+
+本作品用另一组测试补充这部分证据：`test/initramfs/src/regression/process/ptrace/ptrace.c` 中的 `test_ptrace_syscall_stop_wait_continue`（9/9）覆盖了 `PTRACE_SYSCALL` 的入口/出口以及 `PTRACE_O_TRACESYSGOOD`；整个 `ptrace` 测试二进制包含 17 个用例、142 条断言，全部通过。同 blocklist 中的 `x86:single_step_syscall_64` 虽然能够编译，但实测为 0/1，不能作为替代证据。
+
+复现命令如下：
+
+```bash
+CONFORMANCE_TEST_SELECTOR=x86:ptrace_syscall_64 \
+  make run_kernel AUTO_TEST=conformance CONFORMANCE_TEST_SUITE=kselftest
+```
+
+其结果为 `Error: unknown kselftest test: x86:ptrace_syscall_64`。上游依据见 [x86/Makefile (v6.18)](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/tools/testing/selftests/x86/Makefile?h=v6.18) 与 [x86/ptrace_syscall.c (v6.18)](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/tools/testing/selftests/x86/ptrace_syscall.c?h=v6.18)。
 
 ### 6.3 与 Linux 的差分
 
-实验程序：`test/initramfs/src/regression/process/ptrace/diff_matrix.c`。同一段 C 程序分别在 Linux 对照组（Docker 容器，宿主机 WSL2）和 Asterinas（QEMU）中运行，比较 `{request, ret, errno, wait status}`。原始输出与环境见 `docs/team/experiments/diff_matrix.md`。
+实验程序为 `test/initramfs/src/regression/process/ptrace/diff_matrix.c`。同一段 C 程序分别在 Linux 对照组（Docker 容器，宿主机 WSL2）和 Asterinas（QEMU）中运行，比较 `{request, ret, errno, wait status}`。原始输出与环境见 `docs/team/experiments/diff_matrix.md`。
 
 | 场景 | 输入 | Linux | 星绽 | 是否一致 |
 |---|---|---|---|---|
@@ -724,121 +725,140 @@ test_getregset_fpu    summary: 27 tests passed, 0 tests failed
 | E GETREGSET `iov_len=8` | `NT_PRSTATUS` | ret=0，iov_len 写回 8 | ret=0，iov_len 写回 8 | 一致 |
 | E GETREGSET `iov_len=104` | `NT_PRSTATUS` | ret=0，iov_len 写回 104 | ret=0，iov_len 写回 104 | 一致 |
 
-**差异分类：**
-- **真 bug**：无。7 个对比点在 Linux 与星绽上返回值、errno、iov_len 全部一致。
-- **已知差异**：无。
-- **语义取舍**：无。
+上述 7 个对比点在 Linux 与星绽上的返回值、errno 和 iov_len 全部一致，没有发现真正的 bug、已知差异或语义取舍。
 
-**补充发现（以实测为准）：**
-Linux 实测 `NT_PRSTATUS` 在 `iov_len=100` 时返回 `EINVAL`，说明仍要求 `iov_len` 为 8 字节的倍数；这与手册 §2.2 中“Linux 不做对齐要求、100 会成功”的描述不一致。差分文档以真实 Linux 输出为准，因此星绽保留 `iov_len % 8` 的对齐检查是正确的。
+需要说明的是，Linux 实测 `NT_PRSTATUS` 在 `iov_len=100` 时返回 `EINVAL`，说明它仍然要求 `iov_len` 为 8 字节的倍数。这与常见 man page 中“Linux 不做对齐要求、100 会成功”的描述不一致；差分文档以真实 Linux 输出为准，因此星绽保留 `iov_len % 8` 的对齐检查是正确的。
 
-**回归测试：**
-在 Asterinas guest 中同时验证了 P1 已有测试：`attach_basic` 7/7 通过，`detach_basic` 35/35 通过，未发现回归。
+差分测试同时也验证了已有的回归用例：`attach_basic` 7/7 通过，`detach_basic` 35/35 通过，未发现回归。
 
-### 6.4 与类似项目对比
+### 6.4 与类似项目的对比
 
 | 项目 | ptrace 覆盖 | 内存安全 | 权限模型 | 与本项目差异 |
 |---|---|---|---|---|
-| **Linux 6.x** | 完整 | C，unsafe | capability + Yama | 语义基线；我们只覆盖 GDB/strace 所需子集 |
+| **Linux 6.x** | 完整 | C，unsafe | capability + Yama | 语义基线；本作品只覆盖 GDB/strace 所需子集 |
 | **gVisor** | 部分（用户态内核） | Go | 自有 | 其 ptrace 测试可作为 ABI 参考 |
-| **星绽 0.19.0 基线** | 16 个 request | Rust safe kernel | capability + Yama | 缺 ATTACH/GETREGSET 等 |
-| **本项目** | 目标：GDB/strace 最小集 | 同上 + 类型安全用户态库 | 复用 + 负向测试 | 见第 8 节 |
+| **星绽 0.19.0 基线** | 16 个 request | Rust safe kernel | capability + Yama | 缺少 ATTACH、GETREGSET 等 |
+| **本项目** | GDB/strace 所需最小集合 | Rust safe kernel + 类型安全用户态原型 | 复用 capability + Yama，并配有负向测试 | 见第 8 节 |
 
-> 对比数据要附来源（man page / 源码链接 / 测试输出），不要只写结论。
+与 Linux 相比，本作品的覆盖范围有意收窄，但保留了 GDB、strace 所需的请求集合；与 gVisor 这类用户态内核相比，本作品在 Rust safe kernel 的边界内复用现有安全门，并把类型状态的约束引入用户态调试库。需要说明的是，类型状态部分目前仍是原型，其范围见 §8.1。
+
+### 6.5 小结
+
+本节给出了三类证据：回归测试证明主要请求路径可以重复运行；kselftest 部分通过并说明了无法编译的原因，同时以原生 syscall-stop 用例补充；与 Linux 的差分测试则在 7 个对比点上得到一致结果。这些结果共同支撑了第 3、4 节的设计。
 
 ---
 
 ## 7. 性能
 
-> 数据来源：`docs/team/experiments/perf.md`，测试程序：`test/initramfs/src/regression/process/ptrace/perf_bench.c`。
-> 计时统一使用 `clock_gettime(CLOCK_MONOTONIC)`。Linux 每个指标跑 3 次取中位数；Asterinas 在 QEMU 下因模拟开销大，样本数下调且只跑 1 次。
+性能测试使用 `test/initramfs/src/regression/process/ptrace/perf_bench.c`，数据来源为 `docs/team/experiments/perf.md`。计时统一使用 `clock_gettime(CLOCK_MONOTONIC)`。Linux 每个指标运行 3 次取中位数；Asterinas 在 QEMU 中因模拟开销较大，样本数下调且只运行 1 次。
 
-### 环境
-- **Linux 对照组**：Docker 容器（`osdk-dev` 镜像），宿主机 WSL2；`uname -a`: `Linux pp 6.18.58.1-microsoft-standard-WSL2 ... x86_64 x86_64 x86_64 GNU/Linux`；CPU：13th Gen Intel(R) Core(TM) i9-13980HX，32 CPUs；`yama ptrace_scope=1`。
-- **Asterinas (QEMU)**：`make run_kernel ENABLE_REGRESSION_TEST=true`；QEMU x86_64 guest。
+### 7.1 测试环境
 
-### 指标与结果
+- **Linux 对照组**：Docker 容器（`osdk-dev` 镜像），宿主机 WSL2；`uname -a` 为 `Linux pp 6.18.58.1-microsoft-standard-WSL2 ... x86_64 x86_64 x86_64 GNU/Linux`；CPU 为 13th Gen Intel(R) Core(TM) i9-13980HX，32 CPUs；`yama ptrace_scope=1`。
+- **Asterinas（QEMU）**：`make run_kernel ENABLE_REGRESSION_TEST=true`；QEMU x86_64 guest。
 
-| 指标 | 方法 | 星绽 (QEMU) | Linux | 说明 |
+### 7.2 指标与结果
+
+| 指标 | 方法 | 星绽（QEMU） | Linux | 说明 |
 |---|---|---|---|---|
-| attach 延迟 | `clock_gettime` 包裹 `PTRACE_ATTACH` + `waitpid`，再 kill 清理 | 46.6 µs（N=10，跑 1 次） | 22.5 µs（N=100，跑 3 次取中位数） | Linux 3 次范围 20.4–24.1 µs；受调度影响，注明环境；QEMU 样本下调 |
-| stop→cont 往返 | tracee `raise(SIGSTOP)`，父进程 `PTRACE_CONT` + `waitpid` 计时 | 24.9 µs（N=50，跑 1 次） | 30.0 µs（N=500，跑 3 次取中位数） | Linux 3 次范围 29.7–32.4 µs |
-| 每次 syscall 跟踪开销 | `PTRACE_SYSCALL` 跟踪 N 次 `getpid`，对比无 tracer 基线；每次 syscall 有 entry+exit 两次 stop | 41.4 µs/syscall（20.7 µs/stop；N=200，跑 1 次） | 57.5 µs/syscall（28.8 µs/stop；N=2000，跑 3 次取中位数） | Linux 3 次范围 55.8–60.3 µs/syscall |
+| attach 延迟 | `clock_gettime` 包裹 `PTRACE_ATTACH` + `waitpid`，再 kill 清理 | 46.6 µs（N=10，运行 1 次） | 22.5 µs（N=100，运行 3 次取中位数） | Linux 3 次范围 20.4–24.1 µs；受调度影响，注明环境；QEMU 样本下调 |
+| stop→cont 往返 | tracee `raise(SIGSTOP)`，父进程 `PTRACE_CONT` + `waitpid` 计时 | 24.9 µs（N=50，运行 1 次） | 30.0 µs（N=500，运行 3 次取中位数） | Linux 3 次范围 29.7–32.4 µs |
+| 每次 syscall 跟踪开销 | `PTRACE_SYSCALL` 跟踪 N 次 `getpid`，对比无 tracer 基线；每次 syscall 有 entry+exit 两次 stop | 41.4 µs/syscall（20.7 µs/stop；N=200，运行 1 次） | 57.5 µs/syscall（28.8 µs/stop；N=2000，运行 3 次取中位数） | Linux 3 次范围 55.8–60.3 µs/syscall |
 
-### 结论
-- Linux 三次运行波动：attach 中位数 22.5 µs（20.4–24.1 µs），stop→cont 中位数 30.0 µs（29.7–32.4 µs），PTRACE_SYSCALL 中位数 57.5 µs/syscall（55.8–60.3 µs/syscall）。
-- Asterinas QEMU 只测了 1 次且样本较少（10/50/200），结果分别为 46.6 µs、24.9 µs、41.4 µs/syscall；与 Linux 数量级一致，但环境和样本数不同，绝对值仅作参考。
-- 12/21 复核（同一命令 `perf_bench 10 50 200`）：attach+wait 74.2 µs、stop→cont 63.6 µs、syscall 88.9 µs/syscall。与上表单次值有差异，进一步说明 QEMU 小样本单次采样波动明显；两组结果仍处于同一数量级，绝对值不宜作为严格结论。
-- 复现命令：Linux `/tmp/perf_bench 100 500 2000`（跑 3 次）；Asterinas guest `/test/process/ptrace/perf_bench 10 50 200`。
+### 7.3 结果分析
+
+Linux 三次运行的波动如下：attach 中位数 22.5 µs（20.4–24.1 µs），stop→cont 中位数 30.0 µs（29.7–32.4 µs），`PTRACE_SYSCALL` 中位数 57.5 µs/syscall（55.8–60.3 µs/syscall）。
+
+Asterinas QEMU 只测了 1 次且样本较少（10/50/200），结果分别为 46.6 µs、24.9 µs、41.4 µs/syscall。与 Linux 相比处于同一数量级，但环境和样本数不同，绝对值仅作参考。
+
+12/21 的复核使用同一命令 `perf_bench 10 50 200`，得到 attach+wait 74.2 µs、stop→cont 63.6 µs、syscall 88.9 µs/syscall。与上表的单次值存在差异，进一步说明 QEMU 小样本单次采样波动明显；两组结果仍处于同一数量级，绝对值不宜作为严格结论。
+
+复现命令为：Linux `/tmp/perf_bench 100 500 2000`（运行 3 次）；Asterinas guest `/test/process/ptrace/perf_bench 10 50 200`。
+
+### 7.4 小结
+
+性能数据表明，在 QEMU 环境下，attach、stop→cont 和逐 syscall 跟踪的额外开销均处于微秒量级；Linux 对照结果与星绽结果在同一数量级。由于 QEMU 的样本较小，且单次采样存在明显波动，这些数据只能用于说明数量级，不能替代大规模、多轮次的基准测试。
 
 ---
 
-## 8. 创新点（claim → mechanism → evidence）
+## 8. 创新点
 
-> 状态（12/15 晚）：已落地的是“状态机不变量 + 负向测试 + 真实 GDB/strace 验收”；§8.1 的 A-lite、§8.2 的差分/性能在 12/16–12/19 落地。
-> 当前对评委最有说服力的三条差异见 `README.md` 的“创新点与我们的不同”。
+本作品的创新点主要集中在三个方面：用户态类型状态约束、与 Linux 的行为一致性验证，以及工具链上的探索。下面按“主张、机制、证据、局限”说明每一项。
 
 ### 8.1 类型状态化的调试会话（A-lite）
 
-- **主张**：把 attach/detach 协议编码进 Rust 类型，让“detach 后误用”在编译期不可表达。
-- **机制**：用户态 `ptrace-rs` 的 `DebugSession<Attached>`；`detach(self)` 消耗 self；
-  内核侧在 stop/resume/detach 加状态不变量断言。
-- **证据**：`tools/ptrace-rs` 的 `compile_fail` doctest 两个负例（`Attached` 直接 `read_regs`、`Detached` 再 `read_regs`），类型层正例覆盖 attach→wait→read_regs→detach；`cargo test` 全部通过。见 `docs/team/experiments/ptrace_rs.md`。
-- **局限**：内核侧不重写结构，只加断言；当前 A-lite 是类型状态原型，`attach`、`wait`、`read_regs`、`detach` 尚未调用真实 ptrace 系统调用，`cont`、`single_step` 尚未实现；trybuild 也暂以 `compile_fail` doctest 代替。后续继续补齐。
+**主张**：把 attach/detach 协议编码进 Rust 类型，使“detach 后误用”在编译期不可表达。
 
-### 8.2 与 Linux 的差分一致性（C）
+**机制**：用户态 `ptrace-rs` 定义 `DebugSession<Attached>`、`DebugSession<Waiting>`、`DebugSession<Detached>` 等状态，其中 `detach(self)` 消耗 `self`。内核侧则在 stop、resume、detach 路径上加入状态不变量断言。
 
-- **主张**：同一份 C 测试在 Linux 与星绽上跑，逐项 diff，差异可归类。
-- **机制**：规范化输出 `DIFF|request|ret|errno|status`。
-- **证据**：一致性矩阵 + 差异说明。
+**证据**：`tools/ptrace-rs` 提供了两个 `compile_fail` doctest 负例（`Attached` 直接调用 `read_regs`、`Detached` 再次调用 `read_regs`），类型层正例覆盖 attach→wait→read_regs→detach；`cargo test` 全部通过。详见 `docs/team/experiments/ptrace_rs.md`。
 
-### 8.3 工具链闭环（F-lite，可选）
+**局限**：A-lite 目前是类型状态原型，`attach`、`wait`、`read_regs`、`detach` 尚未调用真实 ptrace 系统调用，`cont`、`single_step` 尚未实现；`trybuild` 也暂以 `compile_fail` doctest 代替。内核侧不重写原有结构，只加入断言。后续将继续补齐真实调用。
 
-- **主张**：我们自己的 tracer 输出 strace 兼容格式，喂给仓库已有的 `sctrace`，
-  形成“内核 ptrace → tracer → 兼容性判定”的闭环。
-- **机制**：`sctrace <scml> --input trace.log`。
-- **证据**：Demo + 与 strace 输出对比。
+### 8.2 与 Linux 的差分一致性
+
+**主张**：同一份 C 测试在 Linux 与星绽上运行，逐项比较返回值、errno 和 `iov_len`，以判断语义是否一致。
+
+**机制**：测试输出规范化后，按 `{request, ret, errno, wait status}` 逐项比较。
+
+**证据**：§6.3 的差分矩阵显示，7 个对比点上的结果全部一致；其中还纠正了此前对 `iov_len` 对齐要求的错误认知。
+
+**局限**：测试覆盖的是 GDB/strace 所需的主要行为，尚未覆盖全部 ptrace 请求和所有边界组合。
+
+### 8.3 工具链闭环（探索性方向）
+
+曾考虑让自研 tracer 输出 strace 兼容格式，再交给仓库已有的 `sctrace` 做离线分析，形成“内核 ptrace → tracer → 兼容性判定”的闭环。该方向目前尚未实现，因此不纳入本次实现与验收，仅作为后续工作的一个可能方向。
+
+### 8.4 小结
+
+本作品的创新并不是简单增加请求数量，而是把“类型状态约束”“与 Linux 的差分验证”和“真实 GDB/strace 验收”结合起来。其中，真实工具验收和差分验证已经有完整证据，类型状态部分仍处于原型阶段。
 
 ---
 
 ## 9. 局限与未来工作
 
-> TODO(P1, 12/20)。
+本作品围绕 GDB、strace 所需的最小 ptrace 集合展开，因此一些接口和边界情形尚未覆盖。主要限制如下。
 
-- 未实现：LISTEN、SYSEMU、GETFPXREGS、clone 家族事件、硬件观察点（DR）；
-- 未实现/部分：完整 `NT_X86_XSTATE`；
-- 不支持 32 位用户态；
-- 性能数据只在 QEMU + KVM 下测，未覆盖物理机；
-- 未来：把 `is_stopped` 与 `TraceeState` 合并成单一状态枚举；
-  给 OSTD 加 DR 保存/恢复，支持硬件观察点。
+- 尚未实现 `PTRACE_SEIZE`、`PTRACE_INTERRUPT`、`PTRACE_LISTEN`、`SYSEMU`、`GETFPXREGS`、clone 家族事件、硬件观察点（DR）以及 `PTRACE_GET_SYSCALL_INFO`。
+- 尚未实现 `PTRACE_GETSIGMASK` 和 `PTRACE_SETSIGMASK`。
+- `NT_X86_XSTATE` 的支持还不完整，`SETREGSET` 目前没有对 `xstate_bv` 做完整的合法性校验。
+- 不支持 32 位用户态，只支持使用 `syscall` 指令的 64 位应用。
+- 性能数据只在 QEMU + KVM 环境下测过，尚未覆盖物理机；QEMU 样本数少，单次采样波动明显。
+- A-lite 仍是类型状态原型，尚未调用真实 ptrace，也尚未实现 `cont` 和 `single_step`。
+
+后续工作可以沿着三个方向展开。其一，补齐 SEIZE/INTERRUPT、GET_SYSCALL_INFO、信号掩码和 FPU 状态校验等接口，使 ptrace 的覆盖范围更完整。其二，把 `is_stopped` 与 `TraceeState` 合并成单一状态枚举，进一步减少状态之间的隐含耦合。其三，在 OSTD 中补充调试寄存器（DR）的保存与恢复，为硬件观察点提供基础；同时完善 A-lite 的真实 ptrace 调用和类型状态测试。
 
 ---
 
 ## 10. 复现步骤
 
-> TODO(P3, 12/20)：在干净机器上从头跑一遍，确保命令可复制。
+以下步骤在开发容器中执行，已用于本作品的构建和回归验证。
 
 ```bash
-# 1. 进开发容器
+# 1. 进入开发容器
 docker run -it --privileged --network=host -v /dev:/dev \
   -v $(pwd):/root/asterinas \
   asterinas/dev:0.19.0-20261012
 
 # 2. 构建
 cd /root/asterinas
-make kernel
+make kernel ENABLE_REGRESSION_TEST=true
 
-# 3. 回归
+# 3. 全量回归
 make run_kernel AUTO_TEST=regression
-# 期望：All regression tests passed.
+# 期望输出：All regression tests passed.
 
-# 4. GDB demo（guest 内）
+# 4. GDB 演示（guest 内）
 # 见 docs/competition/DEMO_SCRIPT.md
 
-# 5. strace / sctrace demo
+# 5. strace 演示
 # 见 docs/competition/DEMO_SCRIPT.md
 
 # 6. A-lite 类型状态测试
 cd tools/ptrace-rs && cargo test
-# 期望：1 passed；2 compile_fail doctest passed
+# 当前期望：正例通过；两个 compile_fail doctest 通过
 ```
+
+复现过程中，如果全量回归在 exfat 挂载处返回 `EINVAL`，应先检查生成物 `test/initramfs/build/exfat.img` 是否为有效的 exFAT 镜像；该文件是构建生成的测试数据镜像，不属于内核源码。当前验证中，重新生成该镜像后全量回归可以通过。
+
+以上步骤覆盖了构建、全量回归、GDB/strace 演示和 A-lite 测试。演示脚本中的具体命令见 `docs/competition/DEMO_SCRIPT.md`，设计说明见本文前面的各节。
