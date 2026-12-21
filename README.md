@@ -12,15 +12,27 @@
 
 开发过程中使用 DSH（DeepSeek Harness）辅助阅读内核代码、快速厘清模块边界与工作拆分，并辅助整理验证命令和文档，提高了问题定位与协作效率。所有设计结论和代码改动均经成员复核，并通过构建、回归测试及 guest 内实验确认。
 
+## 评审导览
+
+| 评审关注 | 本作品证据 |
+|---|---|
+| 工程实现 | [设计文档](docs/ptrace-design.md) §3–§5；`ptrace` 测试覆盖 17 个用例、142 条断言 |
+| 真实工具可用 | GDB 17.2 与 strace 7.1 在 guest 内完成附着、断点、单步、寄存器读取、detach 与 `openat` 跟踪 |
+| 正确性 | 24/24 负向用例通过；7/7 非祖先 `EPERM` 用例通过；与 Linux 差分 7 个对比点一致 |
+| 类型安全 | A-lite 已接入真实 ptrace 调用；2 个 `trybuild` UI 负例与 2 个 `compile_fail` doctest 验证非法状态不可调用 |
+| 差异化 | [设计文档](docs/ptrace-design.md) §6–§8：差分、性能、A-lite 与工具链闭环 |
+| 演示 | README 中的演示视频；guest 内 `ptrace-help` |
+| 复现 | [设计文档](docs/ptrace-design.md) §10 |
+
 ## 创新点与我们的不同
 
 本作品不以“实现更多 ptrace request”作为唯一目标，而以“真实 GDB 与 strace 能否在 guest 中工作”作为验收标准。其创新之处不在于接口数量的简单增加，而在于使调试工具能够在星绽上完成实际工作，并以可检查的证据加以说明。
 
 1. **真实工具验收（已落地）**：在 guest 内，GDB 17.2 已完成 attach → `break bump` → `continue` → `info registers` → `stepi` → `detach` 等操作；strace 7.1 能够以 `-p` 跟踪系统调用，并可通过 `strace -e trace=openat` 观察到 `openat`。本作品并不以仅运行单元测试或使用 QEMU gdbstub 作为验证手段。
 2. **状态机不变量与负向测试（已落地）**：将 stop、resume、detach、wait 的非法组合写成 `debug_assert`（I1–I5），并配置 24/24 负向用例、7/7 非祖先 EPERM 用例，以及包含 17 个用例、142 条断言的 ptrace 测试套件。
-3. **A-lite 类型状态调试库（已落地）**：以 `ptrace-rs` 将 attach、stop、detach 等阶段编码进 Rust 类型，并配置 `compile_fail` 编译失败负例；已接入真实 `PTRACE_ATTACH`、`waitpid`、`PTRACE_GETREGS`、`PTRACE_SINGLESTEP`、`PTRACE_CONT` 与 `PTRACE_DETACH`，正例覆盖 attach→wait→read_regs→single_step→detach 及 `continue_` 路径。
+3. **A-lite 类型状态调试库（已落地）**：以 `ptrace-rs` 将 attach、stop、detach 等阶段编码进 Rust 类型，并配置 `compile_fail` doctest 与 `trybuild` 独立编译失败测试；已接入真实 `PTRACE_ATTACH`、`waitpid`、`PTRACE_GETREGS`、`PTRACE_SINGLESTEP`、`PTRACE_CONT` 与 `PTRACE_DETACH`，正例覆盖 attach→wait→read_regs→single_step→detach 及 `continue_` 路径。
 4. **与 Linux 的差分及性能比较（已落地）**：以同一份测试在 Linux 与星绽上分别运行，7 个对比点结果一致，并给出 attach 延迟、stop→cont 往返和 `PTRACE_SYSCALL` 跟踪开销 3 个指标。
-5. **工具链闭环（已落地）**：自研 `ptrace_tracer` 用 `PTRACE_SYSCALL`、`PTRACE_GETREGS` 和 `PTRACE_PEEKDATA` 抓取 `openat`，输出 strace 兼容日志，交给 `sctrace` 做离线规则检查；见 [toolchain_loop.md](docs/team/experiments/toolchain_loop.md)。
+5. **工具链闭环（已落地）**：自研 `ptrace_tracer` 用 `PTRACE_SYSCALL`、`PTRACE_GETREGS` 和 `PTRACE_PEEKDATA` 抓取 `openat`，并可用 `-a` 同时抓取 `read`、`write` 与 `close`，输出 strace 兼容日志，交给 `sctrace` 做离线规则检查；见 [toolchain_loop.md](docs/team/experiments/toolchain_loop.md)。
 
 完整论证见 [docs/ptrace-design.md](docs/ptrace-design.md) 的“创新点”一节。
 

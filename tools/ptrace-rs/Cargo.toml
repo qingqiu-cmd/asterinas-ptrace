@@ -6,5 +6,6 @@ edition = "2021"
 [dependencies]
 
 [dev-dependencies]
+trybuild = "1"
 
 [workspace]

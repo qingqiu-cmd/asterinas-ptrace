@@ -28,16 +28,17 @@ cargo test -- --nocapture
 
 - `real_attach_step_detach`：fork 子进程，经 pipe 同步后执行 attach → wait → `read_regs` → `single_step` → `detach`，检查真实 PID、非零 RIP 以及单步后的 RIP 变化；
 - `real_attach_continue_detach`：覆盖 attach → wait → `continue_` → `detach` 路径；
-- 两个 `compile_fail` doctest：分别验证在 `Attached` 与 `Detached` 状态下调用 `read_regs` 会编译失败。
+- 两个 `compile_fail` doctest：分别验证在 `Attached` 与 `Detached` 状态下调用 `read_regs` 会编译失败；
+- 两个 `trybuild` UI 负例：以独立编译测试文件重复上述编译失败检查。
 
-本次集成运行的测试结果为：2 个单元测试通过，2 个 doctest 通过。`cargo fmt --check` 也通过。A-lite 是宿主机用户态库，不在 Asterinas guest 内运行。
+本次集成运行的测试结果为：2 个单元测试通过，2 个 doctest 通过，2 个 trybuild UI 负例通过。`cargo fmt --check` 也通过。A-lite 是宿主机用户态库，不在 Asterinas guest 内运行。
 
 ## 4. 限制
 
 - 仅面向 x86-64 Linux 用户态，未覆盖 32 位用户态；
 - 只覆盖 attach、wait、寄存器读取、单步、continue 与 detach；
 - 尚未覆盖 `PTRACE_SEIZE`、`PTRACE_INTERRUPT`、clone 事件、硬件观察点、信号传递与信号掩码；
-- 负例由 `compile_fail` doctest 提供，未引入 `trybuild`；
+- 负例由 `compile_fail` doctest 与 `trybuild` UI 测试共同提供；
 - 测试以父进程附着子进程的方式运行，测试子进程在结束后由父进程清理。
 
 ## 5. 结论
