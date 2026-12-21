@@ -9,9 +9,9 @@
 
 | 日期 | 谁 | 模块 | 一句话 | 链接 |
 |---|---|---|---|---|
-| 2026-11-28 | 全体 | 协作 | 建立三人分工与 Git 工作流 | [README](docs/team/README.md) |
-| 2026-11-28 | 全体 | 计划 | 改为 12/20 冲刺 + 12/23 提交 | [SUBMISSION](docs/team/SUBMISSION.md) |
-| 2026-12-15 | 全体 | 计划 | 最终截止改为 12/24（内部 12/23）；12/18 功能冻结、12/19 内核冻结、12/20 全部冻结；可选/创新见 HANDOFF §10/§14 | [HANDOFF](docs/team/HANDOFF.md) |
+| 2026-11-28 | 全体 | 协作 | 建立三人分工与 Git 工作流 | — |
+| 2026-11-28 | 全体 | 计划 | 改为 12/20 冲刺 + 12/23 提交 | — |
+| 2026-12-15 | 全体 | 计划 | 最终截止改为 12/24（内部 12/23）；12/18 功能冻结、12/19 内核冻结、12/20 全部冻结 | — |
 | 2026-11-29 | P1 | 内核 | ATTACH 分支 + `attach_basic`（待验证） | [p1](docs/team/journal/p1.md) |
 | | P1 | 内核 | | [p1](docs/team/journal/p1.md) |
 | | P2 | 寄存器 | | [p2](docs/team/journal/p2.md) |
@@ -36,7 +36,7 @@
 
 - `AUTO_TEST=regression` 曾在 `fs` 的 exfat 挂载处失败（`EINVAL`）。12/21 定位到生成物 `test/initramfs/build/exfat.img` 不是有效 exFAT（内容全 0）；重新 `mkfs.exfat` 后全量回归通过（`All regression tests passed.`）。若再次失败，先检查/重建该生成物，不要删除测试或归因于 ptrace。
 - 容器里 Cargo 拉 git 依赖会报 `SSL error`，需要
-  `[net] git-fetch-with-cli = true`（已写进 `P1_GUIDE.md` §10）。
+  `[net] git-fetch-with-cli = true`。
 - Intel TDX 回归测试会从 GitHub raw 下载 DCAP 源码；已默认关闭
   （`enableTdxTest ? false`），需要时再打开。
 

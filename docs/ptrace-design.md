@@ -864,10 +864,13 @@ make run_kernel AUTO_TEST=regression
 # 期望输出：All regression tests passed.
 
 # 4. GDB 演示（guest 内）
-# 见 docs/competition/DEMO_SCRIPT.md
+/bin/demo &
+gdb -q -p <PID>
+# 在 GDB 中执行：break bump; continue; info registers rip rsp; x/4i $rip; stepi; detach; quit
 
 # 5. strace 演示
-# 见 docs/competition/DEMO_SCRIPT.md
+strace -e trace=openat -o /tmp/trace.log /bin/cat /etc/hosts
+grep -m1 'openat.*"/etc/hosts"' /tmp/trace.log
 
 # 6. A-lite 类型状态测试
 cd tools/ptrace-rs && cargo test
@@ -887,4 +890,4 @@ sctrace book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-direc
 
 复现过程中，如果全量回归在 exfat 挂载处返回 `EINVAL`，应先检查生成物 `test/initramfs/build/exfat.img` 是否为有效的 exFAT 镜像；该文件是构建生成的测试数据镜像，不属于内核源码。当前验证中，重新生成该镜像后全量回归可以通过。
 
-以上步骤覆盖了构建、全量回归、GDB/strace 演示、A-lite 测试、guest 内帮助和工具链闭环。演示脚本中的具体命令见 `docs/competition/DEMO_SCRIPT.md`，工具链细节见 `docs/team/experiments/toolchain_loop.md`，设计说明见本文前面的各节。
+以上步骤覆盖了构建、全量回归、GDB/strace 演示、A-lite 测试、guest 内帮助和工具链闭环。工具链细节见 `docs/team/experiments/toolchain_loop.md`，设计说明见本文前面的各节。
