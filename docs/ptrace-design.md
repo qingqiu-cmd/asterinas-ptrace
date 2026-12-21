@@ -765,7 +765,7 @@ CONFORMANCE_TEST_SELECTOR=x86:ptrace_syscall_64 \
 
 ### 7.3 结果分析
 
-Linux 三次运行的波动如下：attach 中位数 22.5 µs（20.4–24.1 µs），stop→cont 中位数 30.0 µs（29.7–32.4 µs），`PTRACE_SYSCALL` 中位数 57.5 µs/syscall（55.8–60.3 µs/syscall）。
+Linux 三次运行的波动如下：attach 中位数 22.5 µs（20.4–24.1 µs），stop→cont 中位数 30.0 µs（29.7–32.4 µs），`PTRACE_SYSCALL` 中位数 57.5 µs/syscall（55.8–60.3 µs/syscall）。把 12/20 与 12/21 两次 QEMU 单次结果合并，attach 范围为 46.6–74.2 µs，stop→cont 为 24.9–63.6 µs，`PTRACE_SYSCALL` 为 41.4–88.9 µs/syscall；该范围只说明 QEMU 单次采样的波动。
 
 Asterinas QEMU 只测了 1 次且样本较少（10/50/200），结果分别为 46.6 µs、24.9 µs、41.4 µs/syscall。与 Linux 相比处于同一数量级，但环境和样本数不同，绝对值仅作参考。
 
@@ -789,9 +789,9 @@ Asterinas QEMU 只测了 1 次且样本较少（10/50/200），结果分别为 4
 
 **机制**：用户态 `ptrace-rs`（`tools/ptrace-rs`）以 `DebugSession<Attached>`、`DebugSession<Waiting>`、`DebugSession<Detached>` 表示会话阶段，其中 `detach(self)` 消耗 `self`；库通过真实的 `PTRACE_ATTACH`、`waitpid`、`PTRACE_GETREGS`、`PTRACE_SINGLESTEP`、`PTRACE_CONT` 与 `PTRACE_DETACH` 操作系统调用。内核侧则在 stop、resume、detach 路径上加入状态不变量断言。
 
-**证据**：在开发容器中执行 `cargo test`，两个真实子进程测试分别覆盖 attach→wait→read_regs→single_step→detach 和 attach→wait→continue_→detach，并打印真实 PID 与非零 RIP；两个 `compile_fail` doctest 分别验证 `Attached` 与 `Detached` 不能调用 `read_regs`。测试结果为 2 个单元测试通过、2 个编译失败负例通过。详见 `docs/team/experiments/ptrace_rs.md`。
+**证据**：在开发容器中执行 `cargo test`，两个真实子进程测试分别覆盖 attach→wait→read_regs→single_step→detach 和 attach→wait→continue_→detach，并打印真实 PID 与非零 RIP；两个 `compile_fail` doctest 与两个 `trybuild` UI 负例分别验证 `Attached` 与 `Detached` 不能调用 `read_regs`。测试结果为 2 个单元测试通过、2 个 doctest 通过，另有 2 个 trybuild 负例通过。详见 `docs/team/experiments/ptrace_rs.md`。
 
-**局限**：A-lite 只面向 x86-64 Linux 用户态，覆盖 attach、wait、寄存器读取、单步、continue 与 detach；不覆盖 SEIZE、INTERRUPT、clone 事件、硬件观察点、信号传递和 32 位用户态。负例由 `compile_fail` doctest 提供，尚未引入 `trybuild`。内核侧不重写原有结构，只保留断言。
+**局限**：A-lite 只面向 x86-64 Linux 用户态，覆盖 attach、wait、寄存器读取、单步、continue 与 detach；不覆盖 SEIZE、INTERRUPT、clone 事件、硬件观察点、信号传递和 32 位用户态。负例由 `compile_fail` doctest 与 `trybuild` UI 测试共同提供。内核侧不重写原有结构，只保留断言。
 
 ### 8.2 与 Linux 的差分一致性
 
