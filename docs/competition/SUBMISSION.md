@@ -20,7 +20,7 @@
 | 12/17 | M6 kselftest（或记录部分通过的原因） | P1 |
 | **12/18** | **功能冻结**：不再加新功能；12/19 内核冻结；12/20 全部代码冻结 | 全体 |
 | **12/20** | **全部构建完成**：全量回归 + 演示彩排 | 全体 |
-| **12/21–12/24** | 录屏、README、GitLab 镜像、平台提交 | P3 主责 |
+| **12/21–12/24** | 录屏、README、GitLab 镜像、平台提交 | P1 主责 |
 
 ---
 
@@ -35,22 +35,22 @@
 |---|---|---|---|
 | **GitHub** `qingqiu-cmd/asterinas-ptrace` | 日常开发仓库 | 创建分支、PR、评审、运行测试、记录日志 | 三人每日 |
 | **比赛 GitLab** `.../asterinasptrace-hfut` | **官方提交仓库** | 归档、评测、评委审阅 | 队长在里程碑执行镜像 |
-| **比赛平台** `os.educg.net` | 提交入口 | 点击“提交GitLab仓库”归档、填写仓库地址 | 队长 12/24 |
+| **比赛平台** `os.educg.net` | 提交入口 | 填写仓库地址；若页面提供提交/归档入口则执行归档 | 队长 12/24 |
 
 - 两个平台**不互通**，也没有自动同步；`git push` 是唯一的传输途径。
 - 同一份 commit 推送到两边后，**hash 相同、作者相同、历史相同**。
 - **不要**在 GitLab 上日常创建分支或 PR，否则两边历史分叉，合并成本较高。
 - 镜像操作使用 `./tools/team/mirror.sh`（推 `main → master` + `main`）。
 - 不应等到最后才推送：至少应在 12/13、12/18、12/20、12/24 各推送一次。
-  （一次性执行 `git push` 同样会携带完整历史，但风险集中；若忘记点击归档，此前的提交将无法生效。）
+  （一次性执行 `git push` 同样会携带完整历史，但风险集中；若未同步到 GitLab，平台将看不到更新。）
 
 > **平台页面实测（11/28）**
 >
 > - 平台项目 `project3331747`（Project ID `47845`）为 **0 Commit / 0 Branch / 1 Member**；
 > - **代码推送与拉取仅支持 HTTPS，不支持 SSH**；
 > - 平台按 **`master` 分支**归档（“将 GitLab 项目 master 分支归档至教学平台”）；
-> - 开发完成后须手动点击黄色 **“提交GitLab仓库”**，由平台生成 `.tgz` 快照；
-> - 提交时仅填写仓库地址，**不要添加多余字符**。
+> - 当前比赛页面未提供独立的“提交GitLab仓库”按钮；按官方指南，代码推送至 GitLab 即可。若页面出现提交/归档入口，再按提示操作；
+> - 若平台要求提交仓库地址，仅填写该地址，**不要添加多余字符**。
 
 ### 2.1 进入 GitLab（队长操作，5 分钟）
 
@@ -72,7 +72,7 @@
 
 ### 2.2 先改名，再获取 URL（顺序重要）
 
-1. 将 GitLab 左侧 **Settings → General → Project name** 改为 `XX-Y`；
+1. 将 GitLab 左侧 **Settings → General → Project name** 改为 `asterinasptrace-hfut`；
 2. **Project description** 填写：`高校名称，队伍ID，队伍名，选题方向，项目名称`；
 3. **Visibility**：赛题要求公开代码和文档；若当前为 Private，
    按平台要求改为 **Public**（不确定时先询问组委会，不要自行更改）；
@@ -80,7 +80,7 @@
 5. 填入下表。
 
 > 需注意 GitLab 中存在两个不同对象：
-> - **Project name**（Settings → General）：页面标题显示的名称，将其改为 `XX-Y` 即修改此项；
+> - **Project name**（Settings → General）：页面标题显示的名称，将其改为 `asterinasptrace-hfut` 即修改此项；
 > - **Project path / slug**（Settings → General → Advanced → Change path）：URL 中的
 >   `project3331747-420670`。
 >
@@ -91,7 +91,7 @@
 > 此外：**比赛平台页面**上的 `project3331747` 是平台内部项目名，
 > **不会**随 GitLab 改名而变化；应以 GitLab 页面左上角标题为准。
 >
-> **改名成功的判定标准**：项目主页 H1 变为 `XX-Y`，并出现绿色
+> **改名成功的判定标准**：项目主页 H1 变为 `asterinasptrace-hfut`，并出现绿色
 > “Project was successfully updated”。若 H1 未变：
 > 1) 确认点击的是页面底部的 **Save changes**（不是 Web IDE 的 Commit changes）；
 > 2) 确认操作者角色为 Maintainer/Owner（在 **Manage → Members** 中查看）；
@@ -102,11 +102,11 @@
 | GitLab URL（HTTPS） | 以 **Code → Clone with HTTPS** 为准（改名后 URL 可能变化） |
 | Clone URL（带 `.git`） | 同上，复制时确认结尾是 `.git` |
 | 项目 ID | `47845` |
-| 平台项目名 | `project3331747-420670` → 显示名改为 `XX-Y`（**URL 不变**） |
+| 平台项目名 | `project3331747-420670` → 显示名改为 `asterinasptrace-hfut`（**URL 不变**） |
 | 队伍 ID / GitLab 账号 | `T2026193599912773` |
 | 队伍名 | `CAS大法好队` |
-| 高校名称 | `TODO` |
-| 选题方向 | `TODO` |
+| 高校名称 | 合肥工业大学 |
+| 选题方向 | 面向Rust OS的进程调试能力构建 |
 
 ### 2.3 将队友加入 GitLab（不是 GitHub）
 
@@ -208,15 +208,15 @@ GitLab → **Settings → General → Visibility, project features, permissions*
 
 可能需要数百 MB，且旧对象可能已从上游删除；在 22 天的周期内不值得冒险。
 
-### 2.5 归档（实际的“提交”动作，12/24 执行）
+### 2.5 提交与归档（按平台当前入口）
 
-1. 执行最后一次 `git push gitlab main:master`；
-2. 返回比赛页面，点击黄色 **“提交GitLab仓库”**；
-3. 等待右侧“最近一次归档时间”更新；
-4. 下载 `.tgz`，解压并确认其中包含代码、`docs/` 与 `README.md`；
-5. 若之后再次推送，**必须再次点击**（页面会提示“项目库有更新”）。
+1. 执行最后一次 `git push gitlab main:master`，并确认 `main` 与 `master` 一致；
+2. 返回比赛页面。当前页面未提供独立的“提交GitLab仓库”按钮；按官方指南，代码推送至 GitLab 即可；
+3. 若页面出现提交/归档入口，点击并等待“最近一次归档时间”更新；
+4. 若平台生成 `.tgz`，下载并确认其中包含代码、`docs/` 与 `README.md`；
+5. 若平台提供归档入口，后续再次推送后需再次归档（页面会提示“项目库有更新”）。
 
-> 提交表单中仅填写**仓库地址**（浏览器地址栏中的 GitLab 项目 URL，不带尾部斜杠、不加空格）。
+> 若平台要求填写表单，仅填写**仓库地址**（浏览器地址栏中的 GitLab 项目 URL，不带尾部斜杠、不加空格）。
 > 若平台校验失败，再尝试 Clone 中的 HTTPS 地址（带 `.git`）。
 
 **镜像时点**：12/06、12/13、12/18、12/20、12/24（提交前最后一次）。
@@ -231,7 +231,7 @@ GitLab → **Settings → General → Visibility, project features, permissions*
 | **工程文件** | 完整工程；源码（有注释，中英文均可）；辅助编译、辅助建立编译环境的文件 | 本仓库 + Docker 镜像 + `Makefile` + `docs/team/ONBOARDING.md` §2 + `docs/ptrace-design.md` §10 | P1 | 12/20 |
 | **设计文档** | 思路过程、各模块设计、实现重点与创新点、功能与性能测试（含与类似项目对比） | `docs/ptrace-design.md`（含 §6 对比、§7 性能、§8 创新） | P1+P2 | 12/22 |
 | **过程性资料** | 各阶段过程文档、开发历史、线上仓库提交记录 | `PROJECT_JOURNAL.md`、`docs/team/journal/*.md`、GitLab commit/PR 记录、`docs/competition/commit-history.txt` | P3 | 12/22 |
-| **演示视频** | 视频，**README 里给出链接** | 约 5 分钟录屏（赛题未规定硬性时长）；`docs/competition/DEMO_SCRIPT.md` | P3 | 12/24 |
+| **演示视频** | 视频，**README 里给出链接** | 约 5 分钟录屏（赛题未规定硬性时长）；`docs/competition/DEMO_SCRIPT.md` | P1 | 12/24 |
 
 ### 3.1 工程文件检查
 
@@ -294,13 +294,13 @@ git log --since=2026-11-28 \
 
 ## 5. 提交前最终检查清单（12/24）
 
-- [ ] GitLab `main` 为最新代码，`git status` 干净；
-- [ ] GitLab 项目名/描述符合 `XX-Y` 和“高校/队伍ID/队名/选题/项目名”；
+- [ ] GitLab `main` 和 `master` 均为最新代码，`git status` 干净；
+- [ ] GitLab 项目名/描述符合 `asterinasptrace-hfut` 和“高校/队伍ID/队名/选题/项目名”；
 - [ ] 项目可见性符合“公开代码和文档”的要求；
 - [ ] README 视频链接可正常打开（无权限问题）；
 - [ ] 视频能在**未登录**的浏览器中播放；
 - [ ] 设计文档 PDF/网页版能正常打开（如果平台要求上传附件）；
-- [ ] 平台表单中填写的 GitLab 链接正确；
+- [ ] 若平台提供表单，其中填写的 GitLab 链接正确；
 - [ ] 至少一人使用**新的浏览器/无痕窗口**打开提交链接并检查一次。
 
 ---
