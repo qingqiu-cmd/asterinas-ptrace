@@ -105,7 +105,6 @@ Key test matrices:
 
 ## 比赛项目约定（本 fork）
 
-- 当前状态、最新计划（最终 12/24，内部 12/23）、可选项目与复现命令：`docs/team/HANDOFF.md` §2、§10、§14。
-- 创新点与“我们与别人不同”：`README.md` 的“创新点与我们的不同”、`docs/ptrace-design.md` §8。
-- 日志/复盘：`docs/team/journal/p1.md`；演示脚本：`docs/competition/DEMO_SCRIPT.md`。
-- 新对话先读 HANDOFF；状态与仓库不一致时，以仓库为准。
+- 设计与复现步骤：`docs/ptrace-design.md`；项目入口与创新点：`README.md`。
+- 开发过程日志：`docs/team/journal/`；技术验证材料：`docs/team/experiments/`。
+- 状态与仓库不一致时，以仓库当前内容为准。
