@@ -10,6 +10,8 @@ C_OBJS_FILTER += \
 	attach_basic \
 	diff_matrix \
     perf_bench \
+	ptrace_tracer \
+	tracee_openat \
 	detach_basic \
 	getregset_basic \
 	getregset_fpu \

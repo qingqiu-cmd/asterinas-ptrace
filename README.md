@@ -6,6 +6,7 @@
 - **设计文档**：[docs/ptrace-design.md](docs/ptrace-design.md)
 - **加入/复现手册**：[docs/team/ONBOARDING.md](docs/team/ONBOARDING.md)
 - **比赛提交清单**：[docs/competition/SUBMISSION.md](docs/competition/SUBMISSION.md)
+- **Guest 内帮助**：在 guest 中运行 `ptrace-help`（英文 GDB/strace 快速手册）
 
 **参赛信息**：项目名称 `asterinasptrace-hfut` ｜ 选题方向 `面向Rust OS的进程调试能力构建` ｜ 队伍 `CAS大法好队`（队伍 ID `T2026193599912773`）｜ 高校 `hfut`
 
@@ -17,6 +18,7 @@
 2. **状态机不变量与负向测试（已落地）**：将 stop、resume、detach、wait 的非法组合写成 `debug_assert`（I1–I5），并配置 24/24 负向用例、7/7 非祖先 EPERM 用例，以及包含 17 个用例、142 条断言的 ptrace 测试套件。
 3. **A-lite 类型状态原型（已落地，后续继续）**：以 `ptrace-rs` 将 attach、stop、detach 等阶段编码进 Rust 类型，并配置 `compile_fail` 编译失败负例；当前原型尚未接入真实 ptrace 调用与 `cont`、`single_step`，后续补齐。
 4. **与 Linux 的差分及性能比较（已落地）**：以同一份测试在 Linux 与星绽上分别运行，7 个对比点结果一致，并给出 attach 延迟、stop→cont 往返和 `PTRACE_SYSCALL` 跟踪开销 3 个指标。
+5. **工具链闭环（已落地）**：自研 `ptrace_tracer` 用 `PTRACE_SYSCALL`、`PTRACE_GETREGS` 和 `PTRACE_PEEKDATA` 抓取 `openat`，输出 strace 兼容日志，交给 `sctrace` 做离线规则检查；见 [toolchain_loop.md](docs/team/experiments/toolchain_loop.md)。
 
 完整论证见 [docs/ptrace-design.md](docs/ptrace-design.md) 的“创新点”一节。
 

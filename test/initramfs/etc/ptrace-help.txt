@@ -1,0 +1,68 @@
+# GDB
+
+GDB is a source-level debugger. In this guest, /bin/demo is a small
+long-running target with debug information.
+
+  /bin/demo &
+  gdb -q -p $!
+
+Inside GDB:
+
+  break bump
+  continue
+  info registers rip rsp
+  stepi
+  detach
+  quit
+
+A non-interactive example:
+
+  gdb -q -batch -ex "file /bin/demo" -ex "attach $!" \
+      -ex "break bump" -ex "continue" -ex "info registers" \
+      -ex "detach" -ex "quit"
+
+Check the GDB version:
+
+  gdb --version
+
+# strace
+
+strace records system calls made by a process.
+
+  strace -V
+
+Trace openat for a command and save the log:
+
+  strace -e trace=openat -o /tmp/trace.log /bin/cat /etc/hosts
+  cat /tmp/trace.log
+
+Attach to a long-running process:
+
+  sh -c 'while true; do cat /etc/hosts > /dev/null; sleep 1; done' &
+  strace -p $! -o /tmp/strace.log
+  # Press Ctrl-C to detach, then inspect:
+  grep openat /tmp/strace.log
+
+# Tests
+
+The regression binaries are under /test/process/ptrace.
+
+  /test/process/ptrace/negative
+  /test/process/ptrace/ptrace
+  /test/process/ptrace/diff_matrix
+  /test/process/ptrace/toolchain_demo.sh
+
+The negative suite currently reports 24 tests passed, and the main ptrace
+suite reports 17 cases and 142 assertions.
+
+# Limits
+
+This guest supports the ptrace subset needed by GDB and strace:
+
+  - PTRACE_SEIZE / PTRACE_INTERRUPT are not implemented;
+  - clone-family events and strace -f are not supported;
+  - hardware watchpoints (debug registers) are not supported;
+  - PTRACE_GET_SYSCALL_INFO is not implemented;
+  - 32-bit user programs are not supported.
+
+Use ptrace-help --all to print this complete text.

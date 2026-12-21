@@ -14,6 +14,7 @@
 let
   boot_hello = builtins.path { path = ./../src/boot_hello.sh; };
   init = builtins.path { path = ./../src/init; };
+  ptrace_help = builtins.path { path = ./../src/ptrace-help; };
   etc = lib.fileset.toSource {
     root = ./../etc;
     fileset = ./../etc;
@@ -72,6 +73,8 @@ stdenvNoCC.mkDerivation {
     cp ${gdb}/bin/gdb $out/bin/gdb
     cp ${demo}/bin/demo $out/bin/demo
     cp ${pkgs.strace}/bin/strace $out/bin/strace
+    cp ${ptrace_help} $out/bin/ptrace-help
+    chmod +x $out/bin/ptrace-help
     ${lib.optionalString is_evtest_included ''
       cp -r ${pkgs.evtest}/bin/* $out/bin/
     ''}

@@ -568,11 +568,11 @@ ptrace(ATTACH, tid)
 >非祖先用例只在 scope=1 时执行（0/2 的语义不同），并且需要 root 来把两个子进程降到
 >uid/gid 1000。
 
-#### 仍待完善的部分
+#### 限制与测试配置
 
-非主线程 tracer 的限制（`EOPNOTSUPP`）已经由 `test/initramfs/src/regression/process/ptrace/negative.c` 中的非主线程 attach 用例覆盖。`ptrace/Makefile` 增加了 `-lpthread`，在 Asterinas guest 中 `test_negative` 为 24/24 通过。
+非主线程 tracer 目前返回 `EOPNOTSUPP`。该限制已经由 `test/initramfs/src/regression/process/ptrace/negative.c` 中的非主线程 attach 用例覆盖；`ptrace/Makefile` 增加了 `-lpthread`，在 Asterinas guest 中 `test_negative` 为 24/24 通过。因此，它属于**已覆盖的限制**，而不是尚未测试的缺口。
 
-`YamaScope::NoAttach` 一旦设置就不能降回（`yama.rs:88-99`），会污染同一进程后续的测试，因此测试只做跳过，不主动设置该值。
+`YamaScope::NoAttach` 一旦设置就不能降回（`yama.rs:88-99`），会污染同一进程后续的测试。测试只做跳过，不主动设置该值；这一限制不影响其他 scope 下的测试覆盖。
 
 ---
 
@@ -805,13 +805,29 @@ Asterinas QEMU 只测了 1 次且样本较少（10/50/200），结果分别为 4
 
 **局限**：测试覆盖的是 GDB/strace 所需的主要行为，尚未覆盖全部 ptrace 请求和所有边界组合。
 
-### 8.3 工具链闭环（探索性方向）
+### 8.3 工具链闭环
 
-曾考虑让自研 tracer 输出 strace 兼容格式，再交给仓库已有的 `sctrace` 做离线分析，形成“内核 ptrace → tracer → 兼容性判定”的闭环。该方向目前尚未实现，因此不纳入本次实现与验收，仅作为后续工作的一个可能方向。
+**主张**：内核提供的 ptrace 接口不仅应当让现有的 GDB、strace 工作，也应当足以支撑一个自研的用户态 tracer；该 tracer 输出 strace 兼容格式的日志，再交给仓库已有的 `sctrace` 做离线规则检查，从而形成“内核 ptrace → 自研 tracer → 兼容性判定”的闭环。
+
+**机制**：guest 中的 `tracee_openat` 循环调用 `openat("/etc/hosts")`，不创建子进程；`ptrace_tracer` 通过 `PTRACE_ATTACH` 建立跟踪，设置 `PTRACE_O_TRACESYSGOOD`，使用 `PTRACE_SYSCALL` 在系统调用入口/出口停止，通过 `PTRACE_GETREGS` 和 `PTRACE_PEEKDATA` 读取 syscall 号、`openat` 参数和返回 fd，然后以 strace 格式输出：
+
+```text
+openat(AT_FDCWD, "/etc/hosts", O_RDONLY) = 3
+```
+
+在宿主机上，`sctrace` 使用 `open_and_openat.scml` 对该日志做离线分析：
+
+```bash
+sctrace book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-directory-operations/open_and_openat.scml --input /tmp/tracer.log
+```
+
+**证据**：上述命令和 guest 内的 `toolchain_demo.sh` 已经运行；tracer 在 guest 中输出真实的 `openat` 记录，`sctrace` 以返回码 0 处理该日志。源码、运行方法和限制见 `docs/team/experiments/toolchain_loop.md`。
+
+**局限**：当前实现只跟踪单个进程，只解析 `openat`，不跟随 fork/clone，也不支持 SEIZE/INTERRUPT、硬件观察点或全部系统调用；它是演示“工具链能闭合”的最小实现，不是 strace 的替代品。
 
 ### 8.4 小结
 
-本作品的创新并不是简单增加请求数量，而是把“类型状态约束”“与 Linux 的差分验证”和“真实 GDB/strace 验收”结合起来。其中，真实工具验收和差分验证已经有完整证据，类型状态部分仍处于原型阶段。
+本作品的创新并不是简单增加请求数量，而是把“类型状态约束”“与 Linux 的差分验证”“真实 GDB/strace 验收”和“工具链闭环”结合起来。其中，真实工具验收、差分验证和工具链闭环已经有可复现证据，类型状态部分仍处于原型阶段。
 
 ---
 
@@ -825,6 +841,7 @@ Asterinas QEMU 只测了 1 次且样本较少（10/50/200），结果分别为 4
 - 不支持 32 位用户态，只支持使用 `syscall` 指令的 64 位应用。
 - 性能数据只在 QEMU + KVM 环境下测过，尚未覆盖物理机；QEMU 样本数少，单次采样波动明显。
 - A-lite 仍是类型状态原型，尚未调用真实 ptrace，也尚未实现 `cont` 和 `single_step`。
+- 工具链闭环的演示 tracer 只支持单进程和 `openat`，不跟随 fork/clone，也不是完整的 strace。
 
 后续工作可以沿着三个方向展开。其一，补齐 SEIZE/INTERRUPT、GET_SYSCALL_INFO、信号掩码和 FPU 状态校验等接口，使 ptrace 的覆盖范围更完整。其二，把 `is_stopped` 与 `TraceeState` 合并成单一状态枚举，进一步减少状态之间的隐含耦合。其三，在 OSTD 中补充调试寄存器（DR）的保存与恢复，为硬件观察点提供基础；同时完善 A-lite 的真实 ptrace 调用和类型状态测试。
 
@@ -857,8 +874,19 @@ make run_kernel AUTO_TEST=regression
 # 6. A-lite 类型状态测试
 cd tools/ptrace-rs && cargo test
 # 当前期望：正例通过；两个 compile_fail doctest 通过
+
+# 7. guest 内帮助
+ptrace-help --all
+
+# 8. 工具链闭环（guest 内）
+/test/process/ptrace/toolchain_demo.sh
+# 输出包含 openat(AT_FDCWD, "/etc/hosts", O_RDONLY) = 3
+
+# 9. 宿主机 sctrace（把 guest 的 /tmp/tracer.log 拷到宿主机后）
+sctrace book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-directory-operations/open_and_openat.scml \
+  --input /tmp/tracer.log
 ```
 
 复现过程中，如果全量回归在 exfat 挂载处返回 `EINVAL`，应先检查生成物 `test/initramfs/build/exfat.img` 是否为有效的 exFAT 镜像；该文件是构建生成的测试数据镜像，不属于内核源码。当前验证中，重新生成该镜像后全量回归可以通过。
 
-以上步骤覆盖了构建、全量回归、GDB/strace 演示和 A-lite 测试。演示脚本中的具体命令见 `docs/competition/DEMO_SCRIPT.md`，设计说明见本文前面的各节。
+以上步骤覆盖了构建、全量回归、GDB/strace 演示、A-lite 测试、guest 内帮助和工具链闭环。演示脚本中的具体命令见 `docs/competition/DEMO_SCRIPT.md`，工具链细节见 `docs/team/experiments/toolchain_loop.md`，设计说明见本文前面的各节。
