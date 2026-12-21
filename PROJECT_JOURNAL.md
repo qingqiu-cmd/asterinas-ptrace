@@ -23,6 +23,7 @@
 | 2026-12-21 | P1 | A-lite | 集成真实调用、等待状态检查与 `continue_` 测试 | [p1](docs/team/journal/p1.md) |
 | 2026-12-21 | P1 | 工具链与证据 | 扩展 `read`、`write`、`close`；增加 trybuild、评审导览与性能波动区间 | [p1](docs/team/journal/p1.md) |
 | 2026-12-21 | 全体 | 提交 | 更新演示视频链接、同步 GitLab、提交平台身份材料 | — |
+| 2026-12-21 | 全体 | 文档 | 补充 AI 工具使用说明与交互摘要 | [ai-usage](docs/ai-usage.md) |
 
 ## 3. 里程碑
 
