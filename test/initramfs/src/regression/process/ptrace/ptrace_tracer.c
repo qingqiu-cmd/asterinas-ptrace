@@ -17,8 +17,9 @@
 static void usage(const char *prog)
 {
 	fprintf(stderr,
-		"Usage: %s [-c count] [-o file] <pid>\n"
-		"Trace openat(2) calls in a single process.\n",
+		"Usage: %s [-a] [-c count] [-o file] <pid>\n"
+		"Trace openat(2) calls in a single process.\n"
+		"  -a  also trace read(2), write(2), and close(2).\n",
 		prog);
 }
 
@@ -162,23 +163,37 @@ static int wait_stopped(pid_t pid, int *status)
 	}
 }
 
+enum tracked_syscall {
+	TRACK_NONE,
+	TRACK_OPENAT,
+	TRACK_READ,
+	TRACK_WRITE,
+	TRACK_CLOSE,
+};
+
 int main(int argc, char **argv)
 {
 	pid_t pid = -1;
 	int count = 1;
+	int track_all = 0;
 	const char *output = NULL;
 	FILE *out = stdout;
 	struct user_regs_struct regs;
 	int status;
 	int in_syscall = 0;
-	int pending_openat = 0;
+	enum tracked_syscall pending = TRACK_NONE;
 	int seen = 0;
 	char path[256];
 	unsigned long dirfd = 0;
 	unsigned long flags = 0;
+	unsigned long fd = 0;
+	unsigned long buf = 0;
+	unsigned long nbytes = 0;
 
 	for (int i = 1; i < argc; i++) {
-		if (strcmp(argv[i], "-c") == 0 && i + 1 < argc) {
+		if (strcmp(argv[i], "-a") == 0) {
+			track_all = 1;
+		} else if (strcmp(argv[i], "-c") == 0 && i + 1 < argc) {
 			count = atoi(argv[++i]);
 		} else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
 			output = argv[++i];
@@ -241,18 +256,46 @@ int main(int argc, char **argv)
 
 			if (!in_syscall) {
 				in_syscall = 1;
-				pending_openat = 0;
-				if (regs.orig_rax == __NR_openat) {
+				pending = TRACK_NONE;
+				switch (regs.orig_rax) {
+				case __NR_openat:
 					dirfd = regs.rdi;
 					flags = regs.rdx;
 					if (read_tracee_string(
 						    pid, regs.rsi, path,
 						    sizeof(path)) == 0)
-						pending_openat = 1;
+						pending = TRACK_OPENAT;
+					break;
+				case __NR_read:
+					if (track_all) {
+						fd = regs.rdi;
+						buf = regs.rsi;
+						nbytes = regs.rdx;
+						pending = TRACK_READ;
+					}
+					break;
+				case __NR_write:
+					if (track_all) {
+						fd = regs.rdi;
+						buf = regs.rsi;
+						nbytes = regs.rdx;
+						pending = TRACK_WRITE;
+					}
+					break;
+				case __NR_close:
+					if (track_all) {
+						fd = regs.rdi;
+						pending = TRACK_CLOSE;
+					}
+					break;
+				default:
+					break;
 				}
 			} else {
+				int produced = 0;
+
 				in_syscall = 0;
-				if (pending_openat) {
+				if (pending == TRACK_OPENAT) {
 					char flagbuf[256];
 
 					format_open_flags(flags, flagbuf,
@@ -269,15 +312,37 @@ int main(int argc, char **argv)
 							path, flagbuf,
 							(long)regs.rax);
 					}
+					produced = 1;
+				} else if (pending == TRACK_READ) {
+					fprintf(out,
+						"read(%ld, 0x%lx, %lu) = %ld\n",
+						(long)(int32_t)(uint32_t)fd, buf,
+						nbytes, (long)regs.rax);
+					produced = 1;
+				} else if (pending == TRACK_WRITE) {
+					fprintf(out,
+						"write(%ld, 0x%lx, %lu) = %ld\n",
+						(long)(int32_t)(uint32_t)fd, buf,
+						nbytes, (long)regs.rax);
+					produced = 1;
+				} else if (pending == TRACK_CLOSE) {
+					fprintf(out, "close(%ld) = %ld\n",
+						(long)(int32_t)(uint32_t)fd,
+						(long)regs.rax);
+					produced = 1;
+				}
+
+				if (produced) {
 					fflush(out);
 					seen++;
-					pending_openat = 0;
 					if (seen >= count) {
 						(void)ptrace(PTRACE_DETACH,
 							     pid, NULL, NULL);
+						pending = TRACK_NONE;
 						break;
 					}
 				}
+				pending = TRACK_NONE;
 			}
 		}
 	}

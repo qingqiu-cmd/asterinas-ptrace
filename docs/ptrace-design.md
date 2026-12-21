@@ -807,21 +807,35 @@ Asterinas QEMU 只测了 1 次且样本较少（10/50/200），结果分别为 4
 
 **主张**：内核提供的 ptrace 接口不仅应当让现有的 GDB、strace 工作，也应当足以支撑一个自研的用户态 tracer；该 tracer 输出 strace 兼容格式的日志，再交给仓库已有的 `sctrace` 做离线规则检查，从而形成“内核 ptrace → 自研 tracer → 兼容性判定”的闭环。
 
-**机制**：guest 中的 `tracee_openat` 循环调用 `openat("/etc/hosts")`，不创建子进程；`ptrace_tracer` 通过 `PTRACE_ATTACH` 建立跟踪，设置 `PTRACE_O_TRACESYSGOOD`，使用 `PTRACE_SYSCALL` 在系统调用入口/出口停止，通过 `PTRACE_GETREGS` 和 `PTRACE_PEEKDATA` 读取 syscall 号、`openat` 参数和返回 fd，然后以 strace 格式输出：
+**机制**：guest 中的 `tracee_openat` 循环调用 `openat("/etc/hosts")`，随后读取、零长度写入并关闭该文件描述符，不创建子进程；`ptrace_tracer` 通过 `PTRACE_ATTACH` 建立跟踪，设置 `PTRACE_O_TRACESYSGOOD`，使用 `PTRACE_SYSCALL` 在系统调用入口/出口停止，通过 `PTRACE_GETREGS` 和 `PTRACE_PEEKDATA` 读取 syscall 号、参数和返回 fd，然后以 strace 格式输出。默认输出 `openat`；使用 `-a` 时同时输出 `read`、`write` 与 `close`。
 
 ```text
 openat(AT_FDCWD, "/etc/hosts", O_RDONLY) = 3
 ```
 
-在宿主机上，`sctrace` 使用 `open_and_openat.scml` 对该日志做离线分析：
+使用 `-a` 时还可得到：
 
-```bash
-sctrace book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-directory-operations/open_and_openat.scml --input /tmp/tracer.log
+```text
+read(3, 0x7ffffff2ccd0, 64) = 21
+write(2, 0x7ffffff2ccd0, 0) = 0
+close(3) = 0
 ```
 
-**证据**：上述命令和 guest 内的 `toolchain_demo.sh` 已经运行；tracer 在 guest 中输出真实的 `openat` 记录，`sctrace` 以返回码 0 处理该日志。源码、运行方法和限制见 `docs/team/experiments/toolchain_loop.md`。
+在宿主机上，`sctrace` 使用 `open_and_openat.scml` 对默认日志做离线分析：
 
-**局限**：当前实现只跟踪单个进程，只解析 `openat`，不跟随 fork/clone，也不支持 SEIZE/INTERRUPT、硬件观察点或全部系统调用；它是演示“工具链能闭合”的最小实现，不是 strace 的替代品。
+```bash
+# 默认 openat 日志
+sctrace book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-directory-operations/open_and_openat.scml --input /tmp/tracer.log
+
+# 使用 -a 时，同时提供 fully_covered.scml
+sctrace book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-directory-operations/open_and_openat.scml \
+  book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-directory-operations/fully_covered.scml \
+  --input /tmp/tracer_all.log
+```
+
+**证据**：上述默认路径和 `-a` 路径均已在 guest 内运行；默认模式输出真实的 `openat` 记录，`-a` 模式输出 `openat`、`read`、`write`、`close` 记录；两者分别由 `sctrace` 以返回码 0 处理。源码、运行方法和限制见 `docs/team/experiments/toolchain_loop.md`。
+
+**局限**：当前实现只跟踪单个进程，默认解析 `openat`，`-a` 只增加 `read`、`write` 与 `close`；不跟随 fork/clone，也不支持 SEIZE/INTERRUPT、硬件观察点或全部系统调用。它是演示“工具链能闭合”的最小实现，不是 strace 的替代品。
 
 ### 8.4 小结
 
@@ -839,7 +853,7 @@ sctrace book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-direc
 - 不支持 32 位用户态，只支持使用 `syscall` 指令的 64 位应用。
 - 性能数据只在 QEMU + KVM 环境下测过，尚未覆盖物理机；QEMU 样本数少，单次采样波动明显。
 - A-lite 仅面向 x86-64 Linux，覆盖 attach、wait、寄存器读取、单步、continue 与 detach；尚未覆盖 SEIZE、INTERRUPT、clone 事件、硬件观察点、信号传递和 32 位用户态。
-- 工具链闭环的演示 tracer 只支持单进程和 `openat`，不跟随 fork/clone，也不是完整的 strace。
+- 工具链闭环的演示 tracer 只支持单进程，默认解析 `openat`，`-a` 仅增加 `read`、`write`、`close`；不跟随 fork/clone，也不是完整的 strace。
 
 后续工作可以沿着三个方向展开。其一，补齐 SEIZE/INTERRUPT、GET_SYSCALL_INFO、信号掩码和 FPU 状态校验等接口，使 ptrace 的覆盖范围更完整。其二，把 `is_stopped` 与 `TraceeState` 合并成单一状态枚举，进一步减少状态之间的隐含耦合。其三，在 OSTD 中补充调试寄存器（DR）的保存与恢复，为硬件观察点提供基础；同时扩展 A-lite 的状态约束与接口覆盖。
 

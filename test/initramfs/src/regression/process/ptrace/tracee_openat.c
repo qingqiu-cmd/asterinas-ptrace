@@ -12,6 +12,7 @@ int main(void)
 		if (fd >= 0) {
 			char buf[64];
 			(void)syscall(SYS_read, fd, buf, sizeof(buf));
+			(void)syscall(SYS_write, STDERR_FILENO, buf, 0);
 			(void)syscall(SYS_close, fd);
 		}
 
