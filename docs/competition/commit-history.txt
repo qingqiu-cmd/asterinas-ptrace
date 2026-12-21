@@ -1,0 +1,32 @@
+2557ded2c 2026-12-21 qingqiu-cmd docs: record final verification, full regression, and performance variance (#32)
+1d20ef787 2026-12-21 qingqiu-cmd docs: update README innovation statuses after P2/P3 (#31)
+9e15e6252 2026-12-21 qzcy634 docs(team): add attach_basic verification evidence
+bec3bea85 2026-12-21 qzcy634 docs(team): record M5 and A-lite prototype status in P3 journal (#13)
+55a7c8a45 2026-12-21 qzcy634 feat(p3): add ptrace-rs typestate A-lite prototype (#26)
+e94aaadc5 2026-12-21 sevenppp7 feat(p2): add differential matrix, performance benchmarks, and non-main tracer test (#27)
+19d56f6dc 2026-12-20 qingqiu-cmd docs: add demo video link (#30)
+f24e46e0f 2026-12-20 qingqiu-cmd docs: rewrite README competition section  (#29)
+8777b246c 2026-12-20 qingqiu-cmd docs: correct video duration requirements and watchpoint limitations (#28)
+6147452d7 2026-12-16 qingqiu-cmd docs(ptrace): fill design sections 3, 4.4, and 5 (#24)
+397c3d7f1 2026-12-15 qingqiu-cmd docs: record the 12/24 plan, freeze schedule, and innovation differentiators (#23)
+b06a677dc 2026-12-15 qingqiu-cmd docs(team): record M6 results, fix the demo script, and refresh status (#22)
+765b1e8dd 2026-12-15 qingqiu-cmd test(ptrace): cover non-ancestor attach EPERM with a uid drop (#21)
+1a2c73fb0 2026-12-15 qingqiu-cmd docs: unify README wording with the workshop metaphor 正文： (#20)
+902d46c7b 2026-12-15 qingqiu-cmd feat(initramfs): add gdb, demo target, and strace for the ptrace demo (#19)
+b7de49649 2026-12-15 qingqiu-cmd feat(ptrace): add debug assertions for ptrace state invariants (#18)
+93809ae40 2026-12-15 qingqiu-cmd docs(team): unify writing style and refresh 12/15 status (#17)
+b2f3ffd8d 2026-12-15 qingqiu-cmd feat(ptrace): add FPU regset support (NT_FPREGSET/NT_X86_XSTATE) (#16)
+d8ac15dbf 2026-12-15 qingqiu-cmd feat(ptrace): implement GETREGSET/SETREGSET for NT_PRSTATUS (#15)
+a7a18f223 2026-12-15 qingqiu-cmd Test/p1 negative (#14)
+2e8c546ca 2026-12-08 qingqiu-cmd Feat/p1 detach (#8)
+d11e8b402 2026-11-29 qingqiu-cmd docs(team): add P1 deep-dive notes and mark P1-1 done (#7)
+01eaed593 2026-11-29 qingqiu-cmd feat(ptrace): implement PTRACE_ATTACH and add attach_basic regression (#6)
+d5c0c9b99 2026-11-28 qingqiu-cmd chore: green ptrace baseline; add P1 guide and sandbox; gate TDX test (#5)
+f6b7a531f 2026-11-28 qingqiu-cmd docs: update plan for 12/20 deadline and submission requirements (#4)
+035f1aa98 2026-11-28 qingqiu-cmd Merge pull request #3 from qingqiu-cmd/docs/team-tools
+065d5abb9 2026-11-28 qingqiu-cmd docs(team): add workflow scripts and AI prompts
+69adcbbab 2026-11-28 qingqiu-cmd Merge pull request #2 from qingqiu-cmd/docs/onboarding
+983fa65ef 2026-11-28 qingqiu-cmd docs(team): add onboarding guide and cheatsheet
+24002cef0 2026-11-28 qingqiu-cmd Merge pull request #1 from qingqiu-cmd/chore/pre-push-book
+d8b7ef4a2 2026-11-28 qingqiu-cmd chore(team):block direct pushes to main via pre-push hook
+5d315a414 2026-11-28 qingqiu-cmd docs(team): add three-person collaboration workflow
