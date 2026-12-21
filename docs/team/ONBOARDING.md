@@ -1,6 +1,6 @@
 # 队友加入手册：从零到第一个 PR
 
-> **截止时间**：**12/20 全部构建完成，12/23 提交截止**。自 11/28 起仅有 22 天，
+> **截止时间**：**12/20 全部构建完成，12/24 提交截止（内部目标 12/23）**。自 11/28 起至 12/24 提交，时间安排较为紧张。
 > 范围与裁剪方案见 [README.md](README.md) §6。**先确保测试通过，再展示功能。**
 >
 > 新队友应**按顺序执行**，每一步均注明预期结果。
@@ -20,18 +20,18 @@
 | 角色 | 负责人 | 主要职责 | 主要文件 | 第一个任务 |
 |---|---|---|---|---|
 | **P1 内核主干** | `qingqiu-cmd`（队长） | 权限判定与状态控制：attach/detach、状态机 | `kernel/core/src/process/posix_thread/ptrace/`、`kernel/core/src/syscall/ptrace.rs` | P1-1 ATTACH 最小闭环 |
-| **P2 寄存器翻译** | 待认领 | 按 Linux 规定的标签格式组织寄存器数据 | `kernel/core/src/arch/x86/ptrace.rs` | P2-1 `GETREGSET` + `NT_PRSTATUS` |
-| **P3 工具与证据** | 待认领 | 测试、工具、Demo、文档（不涉及内核） | `test/`、`tools/`、`docs/` | P3-1 guest 加 `strace` + 写 `attach_basic.c` |
+| **P2 寄存器翻译** | `sevenppp7` | 按 Linux 规定的标签格式组织寄存器数据 | `kernel/core/src/arch/x86/ptrace.rs` | P2-1 `GETREGSET` + `NT_PRSTATUS` |
+| **P3 工具与证据** | `qzcy634` | 测试、工具、Demo、文档（不涉及内核） | `test/`、`tools/`、`docs/` | P3-1 guest 加 `strace` + 写 `attach_basic.c` |
 
 **当前进度**：
 
 | 里程碑 | 状态 |
 |---|---|
 | M0 仓库 + 文档 + 钩子 | 已完成 |
-| 第一次 PR 练习 | 未完成（见 §5） |
-| P1-1 ATTACH | 未完成 |
-| P2-1 GETREGSET | 未完成 |
-| P3-1 guest strace | 未完成 |
+| 第一次 PR 练习 | 已完成 |
+| P1-1 ATTACH | 已完成 |
+| P2-1 GETREGSET | 已完成 |
+| P3-1 guest strace | 已完成 |
 
 **协作方式**：
 **各成员在各自分支上开发，通过 PR 合并进 `main`，合并前至少经一人审阅。**
@@ -145,8 +145,8 @@ Hi 你的用户名! You've successfully authenticated, but GitHub does not provi
 
 ```bash
 cd ~
-git clone git@github.com:qingqiu-cmd/asterinas-ptrace.git
-cd asterinas-ptrace
+git clone git@github.com:qingqiu-cmd/asterinas-ptrace.git asterinas
+cd ~/asterinas
 ```
 
 **预期结果**：看到 `kernel/`、`ostd/`、`test/`、`docs/` 等目录。
@@ -188,7 +188,7 @@ ls -l .githooks/pre-push             # 应有这个文件，且有 x 权限
 ### 2.6 验证清单（共 5 条，全部通过后继续）
 
 ```bash
-cd ~/asterinas-ptrace
+cd ~/asterinas
 git status -sb                        # 期望：## main...origin/main，无改动
 git log --oneline -3                  # 期望：看到 docs(team)... 等提交
 git remote -v                         # 期望：origin 指向 qingqiu-cmd/asterinas-ptrace
@@ -224,7 +224,7 @@ asterinas/
 └── PROJECT_JOURNAL.md      ← 日志索引
 ```
 
-### 3.2 先读这五份（按顺序）
+### 3.2 先读以下六份（按顺序）
 
 | 顺序 | 文件 | 阅读目的 |
 |---|---|---|
@@ -257,7 +257,7 @@ asterinas/
 **三人共同必读**：
 
 1. `man 2 ptrace`（至少 ATTACH / DETACH / GETREGSET / SYSCALL 四节）；
-2. [README.md](README.md) §1 的“老师与学生”部分；
+2. [P1_GUIDE.md](P1_GUIDE.md) §3 的“老师与学生”部分；
 3. [interfaces.md](interfaces.md) §2 的两个接缝。
 
 ---
@@ -267,7 +267,7 @@ asterinas/
 ### 4.1 开始一天的工作
 
 ```bash
-cd ~/asterinas-ptrace
+cd ~/asterinas
 git switch main
 git pull --ff-only
 git status -sb
@@ -511,7 +511,7 @@ git push
 | `❌ 不允许直接 push 到 main` | 钩子已生效，当前位于 main 分支 | 先执行 `git switch -c feat/xxx` 再推送 |
 | `src refspec main does not match any` | 尚无提交 | 先执行 `git commit` |
 | `nothing to commit, working tree clean` | 无未提交改动 | 正常；用 `git log` 查看已提交内容 |
-| `git status` 看不到刚改的文件 | 文件位于仓库之外（如 `/tmp`） | 确认 `pwd` 位于 `~/asterinas-ptrace` |
+| `git status` 看不到刚改的文件 | 文件位于仓库之外（如 `/tmp`） | 确认 `pwd` 位于 `~/asterinas` |
 | 文件无法修改 / `Permission denied` | Docker 中 `make` 生成文件的属主为 root | 在宿主机执行 `sudo chown -R $USER:$USER ~/asterinas` |
 | `detected dubious ownership` | 仓库属主与当前用户不一致 | 按提示执行 `git config --global --add safe.directory <路径>` |
 | 换行符全部改变 | WSL/Windows 的 CRLF | 执行 `git config --global core.autocrlf false`，然后重新 checkout |
@@ -519,7 +519,7 @@ git push
 | 提交未显示头像 | 邮箱未验证或与账号不一致 | GitHub → Settings → Emails 验证 |
 | `ssh: connect to host github.com port 22: Connection timed out` | 22 端口被封 | 使用 HTTPS + Token，或更换网络 |
 | `Could not resolve hostname` | DNS/网络问题 | 更换网络；在 WSL 中尝试 `ping github.com` |
-| `fatal: not a git repository` | 不在仓库目录中 | `cd ~/asterinas-ptrace` |
+| `fatal: not a git repository` | 不在仓库目录中 | `cd ~/asterinas` |
 | 想撤销未提交的修改 | — | `git restore 文件名` |
 | 想撤销刚 commit 但未 push 的提交 | — | `git reset --soft HEAD~1`（保留改动） |
 | 已经 push 后想撤销 | — | **不得 reset**，再提交一个修复 commit |
@@ -614,9 +614,9 @@ P3（工具与证据）：
 
 ### 10.4 时间安排（以 12/20 倒排）
 
-- **11/28（今天）**：发送消息 1 与消息 2，等待其自检通过；
+- **11/28（项目启动）**：发送消息 1 与消息 2，等待其自检通过；
 - **11/29**：发送消息 3，认领 P2 / P3；
 - **11/30**：各自创建第一条任务分支（`./tools/team/start-task.sh ...`），
   晚上 21:00 召开第一次站会；
 - **12/02**：M1 ATTACH 停住；**12/04**：M2 DETACH + M3 GETREGSET；
-- **12/18**：代码冻结；**12/20**：构建完成；**12/23**：提交完成。
+- **12/18**：功能冻结；**12/19**：内核冻结；**12/20**：全部代码冻结与构建完成；**12/24**：提交完成（内部目标 12/23）。
