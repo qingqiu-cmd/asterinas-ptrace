@@ -160,7 +160,7 @@ test/initramfs/src/regression/process/run_test.sh  ← x86 块接入
 
 docs/
 ├── ptrace-design.md           ← 设计文档（§4.1/4.2 已填，§4.3–4.5 TODO）
-├── competition/SUBMISSION.md  ← 提交清单/GitLab 流程
+├── team/SUBMISSION.md  ← 提交清单/GitLab 流程
 ├── competition/DEMO_SCRIPT.md ← 5 分钟视频脚本
 └── team/                      ← 分工/教材/契约/日志/沙盒/复盘
 ```
@@ -340,7 +340,7 @@ cd /test/process/ptrace
 - 本地 `pre-push` 钩子只拦 **GitHub 的 main**；GitLab 放行。
 - 比赛平台：`https://os.educg.net`；项目名 `asterinasptrace-hfut`；
   队伍 `CAS大法好队`，队伍 ID `T2026193599912773`。
-- 提交清单：`docs/competition/SUBMISSION.md`；
+- 提交清单：`docs/team/SUBMISSION.md`；
   README 顶部已有“比赛作品”区块（视频链接 12/24 前补）。
 - 设计文档要求：思路、模块设计、创新、测试+对比、性能、复现。
 - 演示视频：5 分钟，上传后把链接写进 README。
@@ -507,7 +507,7 @@ M6 kselftest 部分通过（原因见设计 §6.2）。最新计划/可选项目
 | `docs/team/interfaces.md` | 接口契约/文件所有权 |
 | `docs/team/ONBOARDING.md` / `CHEATSHEET.md` / `git-workflow.md` | 团队流程 |
 | `docs/team/AI_PROMPTS.md` | P1/P2/P3/debug/review 提示词 |
-| `docs/competition/SUBMISSION.md` | 提交清单/GitLab 流程 |
+| `docs/team/SUBMISSION.md` | 提交清单/GitLab 流程 |
 | `docs/competition/DEMO_SCRIPT.md` | 5 分钟视频脚本 |
 | `PROJECT_JOURNAL.md` | 里程碑/已知问题 |
 

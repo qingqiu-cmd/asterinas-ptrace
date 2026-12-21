@@ -2,7 +2,7 @@
 
 > **新队友先读 [加入手册](ONBOARDING.md)**（从零到第一个 PR，含全部命令）。
 > 本篇讲分工、全局功能和六周节奏。
-> 相关文件：[加入手册](ONBOARDING.md) ｜ [命令速查](CHEATSHEET.md) ｜ [AI 提示词](AI_PROMPTS.md) ｜ [P1 教材](P1_GUIDE.md) ｜ [状态机沙盒](sandbox/ptrace-state-machine.html) ｜ [接口契约](interfaces.md) ｜ [Git 工作流](git-workflow.md) ｜ [设计文档](../ptrace-design.md) ｜ [比赛提交](../competition/SUBMISSION.md)
+> 相关文件：[加入手册](ONBOARDING.md) ｜ [命令速查](CHEATSHEET.md) ｜ [AI 提示词](AI_PROMPTS.md) ｜ [P1 教材](P1_GUIDE.md) ｜ [状态机沙盒](sandbox/ptrace-state-machine.html) ｜ [接口契约](interfaces.md) ｜ [Git 工作流](git-workflow.md) ｜ [设计文档](../ptrace-design.md) ｜ [比赛提交](SUBMISSION.md)
 >
 > **12/15 晚更新**：最终截止为 **12/24**（内部目标 12/23）；12/18 功能冻结、12/19 内核冻结、12/20 全部代码冻结。可选项目与创新点见 [HANDOFF](HANDOFF.md) §10/§14 和 [README](../../README.md) 的“创新点与我们的不同”。
 

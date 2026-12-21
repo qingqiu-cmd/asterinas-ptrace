@@ -10,7 +10,7 @@
 | 日期 | 谁 | 模块 | 一句话 | 链接 |
 |---|---|---|---|---|
 | 2026-11-28 | 全体 | 协作 | 建立三人分工与 Git 工作流 | [README](docs/team/README.md) |
-| 2026-11-28 | 全体 | 计划 | 改为 12/20 冲刺 + 12/23 提交 | [SUBMISSION](docs/competition/SUBMISSION.md) |
+| 2026-11-28 | 全体 | 计划 | 改为 12/20 冲刺 + 12/23 提交 | [SUBMISSION](docs/team/SUBMISSION.md) |
 | 2026-12-15 | 全体 | 计划 | 最终截止改为 12/24（内部 12/23）；12/18 功能冻结、12/19 内核冻结、12/20 全部冻结；可选/创新见 HANDOFF §10/§14 | [HANDOFF](docs/team/HANDOFF.md) |
 | 2026-11-29 | P1 | 内核 | ATTACH 分支 + `attach_basic`（待验证） | [p1](docs/team/journal/p1.md) |
 | | P1 | 内核 | | [p1](docs/team/journal/p1.md) |
