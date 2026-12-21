@@ -2,8 +2,6 @@
 
 本文档介绍星绽（Asterinas）对 Linux ptrace 机制的实现与验证，按“背景与问题—现状—总体设计—关键实现—安全论证—测试与对比—性能—创新点—局限—复现”的顺序展开。文中代码位置以当前 `main` 为准；代码重构后以函数名和文件名定位。
 
-相关文档：[版本库现状审计](team/README.md) ｜ [接口契约](team/interfaces.md) ｜ [比赛提交清单](competition/SUBMISSION.md)
-
 ---
 
 ## 1. 背景与问题
@@ -41,7 +39,7 @@ ptrace 的实现分散在内核的几个层次中。请求先从系统调用入�
 
 ### 2.3 权限模型
 
-权限判定沿用星绽已有的安全门。ATTACH 先经过 `PosixThread::check_alien_access_from`，依次检查 capability LSM（uid/gid 或 `CAP_SYS_PTRACE`）和 Yama（scope 0/1/2/3）；其他请求则依赖 tracer 的 `tracees` 表，表中存在对应关系才允许继续。更完整的审计材料见 [docs/team/README.md](team/README.md) 与 [docs/team/interfaces.md](team/interfaces.md)。
+权限判定沿用星绽已有的安全门。ATTACH 先经过 `PosixThread::check_alien_access_from`，依次检查 capability LSM（uid/gid 或 `CAP_SYS_PTRACE`）和 Yama（scope 0/1/2/3）；其他请求则依赖 tracer 的 `tracees` 表，表中存在对应关系才允许继续。
 
 ---
 

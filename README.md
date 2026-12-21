@@ -4,8 +4,6 @@
 
 - **演示视频**：<https://www.bilibili.com/video/BV1s5UszSEfK/>
 - **设计文档**：[docs/ptrace-design.md](docs/ptrace-design.md)
-- **加入/复现手册**：[docs/team/ONBOARDING.md](docs/team/ONBOARDING.md)
-- **比赛提交清单**：[docs/competition/SUBMISSION.md](docs/competition/SUBMISSION.md)
 - **Guest 内帮助**：在 guest 中运行 `ptrace-help`（英文 GDB/strace 快速手册）
 
 **参赛信息**：项目名称 `asterinasptrace-hfut` ｜ 选题方向 `面向Rust OS的进程调试能力构建` ｜ 队伍 `CAS大法好队`（队伍 ID `T2026193599912773`）｜ 高校 `hfut`
