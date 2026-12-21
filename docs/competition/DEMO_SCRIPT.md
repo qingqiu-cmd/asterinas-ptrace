@@ -11,6 +11,8 @@
 - [ ] QEMU 能启动：`make run_kernel` 进得去
 - [ ] 构建时带 `ENABLE_REGRESSION_TEST=true`（第 4 段要跑 `/test/process/ptrace/negative`）
 - [ ] guest 里有 `gdb`、`strace`（`gdb --version` / `strace -V`）
+- [ ] guest 里能运行 `ptrace-help --all`
+- [ ] guest 里有 `/test/process/ptrace/toolchain_demo.sh`
 - [ ] 终端字号 ≥ 18，背景纯色，关掉通知
 - [ ] 分辨率 1920×1080，录屏软件 30fps
 - [ ] 提前把要跑的命令写在 `demo.sh` 里，避免现场打字
@@ -71,9 +73,9 @@ gdb -q -p <PID>
 
 如果 GDB 起不来（缺 syscall / 终端问题）：
 
-- 切到我们自己的 tracer：`./demo-tracer <PID>`，打印同样的
-  `attach / stop / regs / step / detach` 流程；
-- 旁白：“GDB 的 ABI 我们已经对齐，这里用我们的小工具演示同一组 request。”
+- 直接跳到第 3 节的 strace 和工具链演示，不要卡在 GDB；
+- `ptrace_tracer` 只演示 syscall 跟踪，不冒充 GDB 的寄存器/单步流程；
+- 旁白：“GDB 已经做过完整验收；这里换一条更小的路径，展示同一套 ptrace ABI 的另一项用途。”
 
 ---
 
@@ -94,21 +96,42 @@ grep -m1 'openat.*"/etc/hosts"' /tmp/trace.log
 把 `trace.log` 拷到宿主机，跑：
 
 ```bash
-tools/sctrace.sh book/src/kernel/linux-compatibility/syscall-flag-coverage/process-and-thread-management/ptrace.scml \
+tools/sctrace.sh \
+  book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-directory-operations/open_and_openat.scml \
   --input /tmp/trace.log
 ```
 
-> 这里用 `ptrace.scml` 只是演示“日志能被工具消费”；
+> 这里针对 `openat` 使用 `open_and_openat.scml`；
 > 真正要判定的是目标程序用到的 syscall 是否被星绽支持。
 
 **预期**：sctrace 输出匹配/未匹配的 syscall 列表。
 
-### 3.3 兜底
+### 3.3 工具链闭环
 
-如果 `strace -p` 或 `strace` 启动失败：
+如果 `strace -p` 或 `strace` 启动失败，改用自研 tracer：
 
-- 用我们的 tracer 输出 strace 兼容格式，再喂给 sctrace；
-- 旁白：“工具链是同一个闭环，只是生产者换成了我们的 tracer。”
+```sh
+# guest 内
+cd /test/process/ptrace
+./toolchain_demo.sh
+```
+
+它会启动 `tracee_openat`，用 `ptrace_tracer -c 2` 抓取 `openat`，并把
+strace 兼容日志写到 `/tmp/tracer.log`。把该文件拷到宿主机后：
+
+```bash
+tools/sctrace.sh \
+  book/src/kernel/linux-compatibility/syscall-flag-coverage/file-and-directory-operations/open_and_openat.scml \
+  --input /tmp/tracer.log
+```
+
+预期日志包含：
+
+```text
+openat(AT_FDCWD, "/etc/hosts", O_RDONLY) = 3
+```
+
+旁白：“工具链是同一个闭环，只是生产者从 strace 换成了我们自己的 tracer。”
 
 ---
 
@@ -123,7 +146,7 @@ cd /test/process
 **预期**：最后两行是：
 
 ```text
-test_negative summary: 16 tests passed, 0 tests failed
+test_negative summary: 24 tests passed, 0 tests failed
 test_nonancestor_attach_eperm summary: 7 tests passed, 0 tests failed
 ```
 

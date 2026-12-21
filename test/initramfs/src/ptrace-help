@@ -1,0 +1,61 @@
+#!/bin/sh
+# SPDX-License-Identifier: MPL-2.0
+
+MANUAL="${PTRACE_HELP_FILE:-/etc/ptrace-help.txt}"
+
+if [ ! -f "$MANUAL" ]; then
+	printf 'ptrace-help: cannot open %s\n' "$MANUAL" >&2
+	exit 1
+fi
+
+print_section()
+{
+	awk -v section="# $1" '
+		$0 == section { on = 1; next }
+		on && /^# / { exit }
+		on { print }
+	' "$MANUAL"
+}
+
+if [ "${1:-}" = "--all" ]; then
+	cat "$MANUAL"
+	exit 0
+fi
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+	printf 'Usage: ptrace-help [--all]\n'
+	printf 'Print a short GDB/strace quickstart for this guest.\n'
+	exit 0
+fi
+
+while :; do
+	printf '\nptrace-help\n'
+	printf '  1) GDB quickstart\n'
+	printf '  2) strace quickstart\n'
+	printf '  3) Tests and limits\n'
+	printf '  q) quit\n'
+	printf '> '
+	if ! IFS= read -r choice; then
+		printf '\n'
+		break
+	fi
+
+	case "$choice" in
+	1|g|G)
+		print_section "GDB"
+		;;
+	2|s|S)
+		print_section "strace"
+		;;
+	3|t|T)
+		print_section "Tests"
+		print_section "Limits"
+		;;
+	q|Q|quit|exit)
+		break
+		;;
+	*)
+		printf 'Choose 1, 2, 3, or q.\n'
+		;;
+	esac
+done

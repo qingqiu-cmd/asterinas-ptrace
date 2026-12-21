@@ -4,3 +4,7 @@
 if [ -f /etc/profile.d/init.sh ]; then
     . /etc/profile.d/init.sh
 fi
+
+if [ -x /bin/ptrace-help ]; then
+    echo "Type 'ptrace-help' for a GDB/strace quickstart."
+fi
