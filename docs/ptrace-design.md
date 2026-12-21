@@ -751,10 +751,15 @@ test_getregset_fpu    summary: 27 tests passed, 0 tests failed
 ### 8.1 类型状态化的调试会话（A-lite）
 
 - **主张**：把 attach/detach 协议编码进 Rust 类型，让“detach 后误用”在编译期不可表达。
-- **机制**：用户态 `ptrace-rs` 的 `DebugSession<Attached>`；`detach(self)` 消耗 self；
+- **机制**：用户态 `ptrace-rs`（`tools/ptrace-rs`）用 typestate 建模 `Attached → Waiting → Detached`；
+  真实调用 `PTRACE_ATTACH` / `waitpid` / `PTRACE_GETREGS` / `PTRACE_SINGLESTEP` / `PTRACE_DETACH`；
+  `detach(self)` 消耗 self；`Attached` 只能 `wait`，`Waiting` 才能 `read_regs` / `single_step` / `continue_` / `detach`。
   内核侧在 stop/resume/detach 加状态不变量断言。
-- **证据**：`trybuild` 编译失败负例 + 迁移测试 + 状态图。
-- **局限**：内核侧不重写结构，只加断言。
+- **证据**：真实子进程（fork + pipe 同步）走通 `attach → wait → read_regs → single_step → detach`，
+  日志打印真实 PID 与非零 RIP（`real pid=4250 rip=0x5796e9a6212d`，step 后 `rip=0x5796e9a6212b`）；
+  2 个 `compile_fail` doctest 验证 `Attached` 直接 `read_regs`、`Detached` 再 `read_regs` 均编译失败。
+  见 `docs/team/experiments/ptrace_rs.md`。
+- **局限**：内核侧不重写结构，只加断言；用户态库不覆盖 SEIZE/INTERRUPT、clone 事件、硬件观察点。
 
 ### 8.2 与 Linux 的差分一致性（C）
 
