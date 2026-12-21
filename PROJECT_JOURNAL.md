@@ -18,6 +18,7 @@
 | 2026-11-28 | 全体 | 计划 | 调整为 12/20 冲刺、12/23 提交、12/24 最终截止 | — |
 | 2026-12-15 | 全体 | 计划 | 明确 12/18 功能冻结、12/19 内核冻结、12/20 全部冻结 | — |
 | 2026-11-29 | P1 | 内核 | ATTACH 分支与 `attach_basic` 验证 | [p1](docs/team/journal/p1.md) |
+| 2026-12-15 | P2 | 寄存器 | GETREGSET、SETREGSET、FPU 与 iovec 长度语义验证 | [p2](docs/team/journal/p2.md) |
 | 2026-12-21 | P3 | A-lite | 完成真实 ptrace 调用与编译失败负例 | [p3](docs/team/journal/p3.md) |
 | 2026-12-21 | P1 | A-lite | 集成真实调用、等待状态检查与 `continue_` 测试 | [p1](docs/team/journal/p1.md) |
 | 2026-12-21 | P1 | 工具链与证据 | 扩展 `read`、`write`、`close`；增加 trybuild、评审导览与性能波动区间 | [p1](docs/team/journal/p1.md) |
