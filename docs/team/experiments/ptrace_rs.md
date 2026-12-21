@@ -18,7 +18,7 @@
 
 ## 3. 验证
 
-在 `tools/ptrace-rs` 目录下执行：
+在 `tools/ptrace-rs` 目录下执行（开发容器的 Linux x86-64 环境）：
 
 ```bash
 cargo test -- --nocapture
@@ -30,7 +30,7 @@ cargo test -- --nocapture
 - `real_attach_continue_detach`：覆盖 attach → wait → `continue_` → `detach` 路径；
 - 两个 `compile_fail` doctest：分别验证在 `Attached` 与 `Detached` 状态下调用 `read_regs` 会编译失败。
 
-本次集成运行的测试结果为：2 个单元测试通过，2 个 doctest 通过。`cargo fmt --check` 也通过。
+本次集成运行的测试结果为：2 个单元测试通过，2 个 doctest 通过。`cargo fmt --check` 也通过。A-lite 是宿主机用户态库，不在 Asterinas guest 内运行。
 
 ## 4. 限制
 

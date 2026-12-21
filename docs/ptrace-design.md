@@ -789,7 +789,7 @@ Asterinas QEMU 只测了 1 次且样本较少（10/50/200），结果分别为 4
 
 **机制**：用户态 `ptrace-rs`（`tools/ptrace-rs`）以 `DebugSession<Attached>`、`DebugSession<Waiting>`、`DebugSession<Detached>` 表示会话阶段，其中 `detach(self)` 消耗 `self`；库通过真实的 `PTRACE_ATTACH`、`waitpid`、`PTRACE_GETREGS`、`PTRACE_SINGLESTEP`、`PTRACE_CONT` 与 `PTRACE_DETACH` 操作系统调用。内核侧则在 stop、resume、detach 路径上加入状态不变量断言。
 
-**证据**：`cargo test` 的两个真实子进程测试分别覆盖 attach→wait→read_regs→single_step→detach 和 attach→wait→continue_→detach，并打印真实 PID 与非零 RIP；两个 `compile_fail` doctest 分别验证 `Attached` 与 `Detached` 不能调用 `read_regs`。测试结果为 2 个单元测试通过、2 个编译失败负例通过。详见 `docs/team/experiments/ptrace_rs.md`。
+**证据**：在开发容器中执行 `cargo test`，两个真实子进程测试分别覆盖 attach→wait→read_regs→single_step→detach 和 attach→wait→continue_→detach，并打印真实 PID 与非零 RIP；两个 `compile_fail` doctest 分别验证 `Attached` 与 `Detached` 不能调用 `read_regs`。测试结果为 2 个单元测试通过、2 个编译失败负例通过。详见 `docs/team/experiments/ptrace_rs.md`。
 
 **局限**：A-lite 只面向 x86-64 Linux 用户态，覆盖 attach、wait、寄存器读取、单步、continue 与 detach；不覆盖 SEIZE、INTERRUPT、clone 事件、硬件观察点、信号传递和 32 位用户态。负例由 `compile_fail` doctest 提供，尚未引入 `trybuild`。内核侧不重写原有结构，只保留断言。
 
